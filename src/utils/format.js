@@ -76,3 +76,33 @@ export async function apiPost(url, body = {}) {
   }
   return res.json();
 }
+
+const osrmCache = new Map();
+
+export async function fetchOsrmTrack(depot, stops = []) {
+  if (!depot?.lat || !depot?.lng || !stops?.length) return null;
+  const key = [
+    `${depot.lng},${depot.lat}`,
+    ...stops.map((s) => `${s.lng},${s.lat}`),
+    `${depot.lng},${depot.lat}`,
+  ].join(';');
+
+  if (osrmCache.has(key)) return osrmCache.get(key);
+
+  try {
+    const res = await fetch(
+      `https://router.project-osrm.org/route/v1/driving/${key}?overview=full&geometries=geojson`
+    );
+    if (!res.ok) return null;
+    const data = await res.json();
+    const coords = data?.routes?.[0]?.geometry?.coordinates;
+    if (Array.isArray(coords) && coords.length > 1) {
+      const latLngs = coords.map(([lng, lat]) => [lat, lng]);
+      osrmCache.set(key, latLngs);
+      return latLngs;
+    }
+  } catch {
+    // ignore OSRM network errors and use fallback
+  }
+  return null;
+}

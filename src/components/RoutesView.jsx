@@ -10,7 +10,8 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import BinMap from './BinMap';
-import { STATUS_META, apiPost } from '../utils/format';
+import { STATUS_META, apiPost, fetchOsrmTrack } from '../utils/format';
+import { nodeToLatLng } from '../../shared/cityGraph.mjs';
 
 export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
   const [minFillPct, setMinFillPct] = useState(70);
@@ -53,39 +54,42 @@ export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
 
     setBusy(true);
     try {
-      // Trigger backend/Supabase collection run
       await apiPost('/api/route/dispatch', {
         truckId: selectedTruck,
         zone,
         minFillPct,
       });
 
-      // Animate truck driving street-by-street along the track
-      if (waypoints.length > 1) {
-        for (let i = 0; i < waypoints.length; i++) {
-          const curr = waypoints[i];
-          const prev = i > 0 ? waypoints[i - 1] : curr;
+      const waypointsList = waypoints.length > 1
+        ? waypoints
+        : stops.map((s) => ({ x: s.x, y: s.y }));
+
+      if (waypointsList.length > 1) {
+        for (let i = 0; i < waypointsList.length; i++) {
+          const curr = waypointsList[i];
+          const prev = i > 0 ? waypointsList[i - 1] : curr;
           const dx = curr.x - prev.x;
           const dy = curr.y - prev.y;
           const headingDeg =
             Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5
               ? Math.round((Math.atan2(dy, dx) * 180) / Math.PI)
               : 0;
+          const ll = nodeToLatLng(curr.x, curr.y);
           setAnimTruck({
             ...(baseTruck || { id: selectedTruck, name: `Truck ${selectedTruck}` }),
             status: 'en_route',
             x: curr.x,
             y: curr.y,
+            lat: ll.lat,
+            lng: ll.lng,
             headingDeg,
-            activeWaypoints: waypoints,
-            activeWaypointIndex: i,
             activeStops: stops,
             collectedInRun: Math.min(
               stops.length,
-              Math.ceil(((i + 1) / waypoints.length) * stops.length)
+              Math.ceil(((i + 1) / waypointsList.length) * stops.length)
             ),
           });
-          await new Promise((r) => setTimeout(r, 450));
+          await new Promise((r) => setTimeout(r, 380));
         }
         setAnimTruck(null);
       }

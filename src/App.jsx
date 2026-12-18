@@ -345,7 +345,7 @@ export default function App() {
 
             {activeTab === 'map' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-                <div className="lg:col-span-8 smartbin-card p-5">
+                <div className="lg:col-span-9 smartbin-card p-5">
                   <BinMap
                     bins={snapshot.bins}
                     route={snapshot.route}
@@ -355,7 +355,7 @@ export default function App() {
                     onSelectBin={(bin) => setSelectedBinId(bin.id)}
                   />
                 </div>
-                <div className="lg:col-span-4 smartbin-card p-5 flex flex-col">
+                <div className="lg:col-span-3 smartbin-card p-5 flex flex-col">
                   <div className="relative mb-3">
                     <Search className="w-4 h-4 text-[#7D859B] absolute left-3 top-2.5" />
                     <input
@@ -366,7 +366,7 @@ export default function App() {
                       className="w-full rounded-xl border border-[#DCE0EE] pl-9 pr-3 py-2 text-xs focus:outline-none focus:border-[#6C47FF]"
                     />
                   </div>
-                  <div className="space-y-2 overflow-y-auto max-h-[470px] pr-1">
+                  <div className="space-y-2 overflow-y-auto max-h-[600px] pr-1">
                     {snapshot.bins
                       .filter(
                         (b) =>

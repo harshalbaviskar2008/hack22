@@ -61,3 +61,31 @@
 ::-webkit-scrollbar-thumb:hover {
   background: #b8bed3;
 }
+
+/* Google Maps-style Leaflet overrides */
+.leaflet-container {
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+  background: #f4f6f9;
+}
+
+.gmap-pastel-tiles .leaflet-tile-pane {
+  filter: saturate(1.28) contrast(0.96) brightness(1.03) hue-rotate(-4deg);
+}
+
+.gmap-div-icon {
+  background: transparent !important;
+  border: none !important;
+}
+
+.gmap-tooltip.leaflet-tooltip {
+  background: rgba(255, 255, 255, 0.98);
+  border: 1px solid #e2e5f0;
+  border-radius: 14px;
+  box-shadow: 0 10px 26px rgba(17, 24, 39, 0.16);
+  padding: 8px 11px;
+  color: #181b2a;
+}
+
+.gmap-tooltip.leaflet-tooltip-top::before {
+  border-top-color: #ffffff;
+}
