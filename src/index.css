@@ -1,0 +1,63 @@
+@import "tailwindcss";
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #f5f6fa;
+    color: #181b2a;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+.smartbin-card {
+  background: #ffffff;
+  border: 1px solid #eceef5;
+  border-radius: 22px;
+  box-shadow: 0 8px 26px rgba(24, 27, 42, 0.035);
+}
+
+.smartbin-gradient {
+  background: linear-gradient(135deg, #6c47ff 0%, #a538cf 55%, #cc3aa6 100%);
+}
+
+.smartbin-gradient-hover:hover {
+  background: linear-gradient(135deg, #5d38f5 0%, #972dc1 55%, #bd2f98 100%);
+}
+
+@keyframes pulseRing {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.75;
+  }
+  70% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.7);
+    opacity: 0;
+  }
+}
+
+.animate-pulse-ring {
+  animation: pulseRing 2s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d7dbe8;
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #b8bed3;
+}
