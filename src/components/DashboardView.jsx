@@ -9,10 +9,25 @@ import {
   Flag,
   Clock,
   Cpu,
+  TrendingUp,
 } from 'lucide-react';
-import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
+import {
+  PieChart,
+  Pie,
+  Cell,
+  ResponsiveContainer,
+  Tooltip,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  ReferenceLine,
+} from 'recharts';
 import BinMap from './BinMap';
 import { STATUS_META, timeAgo } from '../utils/format';
+
+const LINE_COLORS = ['#EF4444', '#F59E0B', '#6C47FF', '#0EA5E9', '#10B981'];
 
 export default function DashboardView({
   snapshot,
@@ -43,6 +58,9 @@ export default function DashboardView({
   const primaryTruck = snapshot?.trucks?.[0];
   const route = snapshot?.route;
 
+  const forecastSeries = analytics.forecastSeries || [];
+  const topPredictable = analytics.topPredictableBins || [];
+
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
       {/* Left + Center Main Column */}
@@ -50,30 +68,30 @@ export default function DashboardView({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           {/* KPIs + Donut Stack */}
           <div className="lg:col-span-5 space-y-5">
-            {/* 2x2 KPI Grid */}
+            {/* 2x2 KPI Grid with Signature Pastel Bottom Wash */}
             <div className="grid grid-cols-2 gap-4">
               {/* Total Bins */}
-              <div className="smartbin-card p-4 relative overflow-hidden">
+              <div className="smartbin-card p-4 relative overflow-hidden bg-gradient-to-b from-white via-white to-[#F4F0FF]">
                 <div className="flex items-center justify-between mb-2">
                   <span className="w-8 h-8 rounded-full bg-purple-100 text-[#6C47FF] flex items-center justify-center">
                     <Trash2 className="w-4 h-4" />
                   </span>
-                  <span className="text-[11px] font-semibold text-[#6C47FF] bg-purple-50 px-2 py-0.5 rounded-full">
-                    ESP32 Grid
+                  <span className="text-[11px] font-semibold text-[#6C47FF] bg-white/90 border border-purple-100 px-2 py-0.5 rounded-full">
+                    ESP32
                   </span>
                 </div>
                 <div className="text-xs font-medium text-[#7D859B]">Total Bins</div>
                 <div className="text-3xl font-extrabold text-[#181B2A] mt-0.5">
                   {analytics.totalBins || 0}
                 </div>
-                <div className="mt-3 pt-2 border-t border-purple-100/70 flex items-center gap-1.5 text-[11px] font-medium text-[#5C647B]">
+                <div className="mt-3 pt-2 border-t border-purple-200/50 flex items-center gap-1.5 text-[11px] font-semibold text-[#6C47FF]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#6C47FF]" />
                   All monitored
                 </div>
               </div>
 
               {/* Normal (Empty + Partially Filled) */}
-              <div className="smartbin-card p-4 relative overflow-hidden">
+              <div className="smartbin-card p-4 relative overflow-hidden bg-gradient-to-b from-white via-white to-[#ECFBF2]">
                 <div className="flex items-center justify-between mb-2">
                   <span className="w-8 h-8 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center">
                     <CheckCircle2 className="w-4 h-4" />
@@ -82,20 +100,18 @@ export default function DashboardView({
                     {counts.empty} Empty
                   </span>
                 </div>
-                <div className="text-xs font-medium text-[#7D859B]">
-                  Normal (Empty/Partial)
-                </div>
+                <div className="text-xs font-medium text-[#7D859B]">Normal</div>
                 <div className="text-3xl font-extrabold text-[#181B2A] mt-0.5">
                   {normalCount}
                 </div>
-                <div className="mt-3 pt-2 border-t border-emerald-100/70 flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                <div className="mt-3 pt-2 border-t border-emerald-200/50 flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
                   {pct(normalCount)}% of bins ({counts.partially_filled} partial)
                 </div>
               </div>
 
               {/* Almost Full */}
-              <div className="smartbin-card p-4 relative overflow-hidden">
+              <div className="smartbin-card p-4 relative overflow-hidden bg-gradient-to-b from-white via-white to-[#FFF7E6]">
                 <div className="flex items-center justify-between mb-2">
                   <span className="w-8 h-8 rounded-full bg-amber-100 text-amber-600 flex items-center justify-center">
                     <Gauge className="w-4 h-4" />
@@ -105,14 +121,14 @@ export default function DashboardView({
                 <div className="text-3xl font-extrabold text-[#181B2A] mt-0.5">
                   {counts.nearly_full}
                 </div>
-                <div className="mt-3 pt-2 border-t border-amber-100/70 flex items-center gap-1.5 text-[11px] font-medium text-amber-700">
+                <div className="mt-3 pt-2 border-t border-amber-200/60 flex items-center gap-1.5 text-[11px] font-semibold text-amber-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
                   {pct(counts.nearly_full)}% of bins (70–89%)
                 </div>
               </div>
 
               {/* Overflowing */}
-              <div className="smartbin-card p-4 relative overflow-hidden">
+              <div className="smartbin-card p-4 relative overflow-hidden bg-gradient-to-b from-white via-white to-[#FFF0F2]">
                 <div className="flex items-center justify-between mb-2">
                   <span className="w-8 h-8 rounded-full bg-rose-100 text-rose-600 flex items-center justify-center">
                     <AlertTriangle className="w-4 h-4" />
@@ -122,7 +138,7 @@ export default function DashboardView({
                 <div className="text-3xl font-extrabold text-[#181B2A] mt-0.5">
                   {counts.overflowing}
                 </div>
-                <div className="mt-3 pt-2 border-t border-rose-100/70 flex items-center gap-1.5 text-[11px] font-medium text-rose-700">
+                <div className="mt-3 pt-2 border-t border-rose-200/60 flex items-center gap-1.5 text-[11px] font-semibold text-rose-700">
                   <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
                   {pct(counts.overflowing)}% of bins (90%+)
                 </div>
@@ -200,14 +216,14 @@ export default function DashboardView({
 
           {/* Center Interactive Bin Map Card */}
           <div className="lg:col-span-7 smartbin-card p-5 flex flex-col">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
               <div className="flex items-center gap-2 font-bold text-[15px] text-[#181B2A]">
                 <span className="w-2.5 h-2.5 rounded-full bg-[#6C47FF]" />
                 Bin Map
               </div>
               {route?.stops?.length > 0 && (
                 <span className="text-xs font-medium text-[#6C47FF] bg-purple-50 px-2.5 py-1 rounded-full">
-                  Optimized Route · {route.optimizedDistanceKm} km (saves {route.distanceSavedKm} km)
+                  Optimized Track · {route.optimizedDistanceKm} km (saves {route.distanceSavedKm} km)
                 </span>
               )}
             </div>
@@ -220,6 +236,105 @@ export default function DashboardView({
               onSelectBin={onSelectBin}
               compact={true}
             />
+          </div>
+        </div>
+
+        {/* Predictable Dustbins Graph (Right on Dashboard!) */}
+        <div className="smartbin-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <div className="flex items-center gap-2 font-bold text-[15px] text-[#181B2A]">
+                <TrendingUp className="w-4 h-4 text-[#6C47FF]" />
+                Predictable Dustbins Graph
+              </div>
+              <p className="text-xs text-[#7D859B]">
+                Live HC-SR04 sensor values &amp; predicted fill trajectory over the next 6 hours
+              </p>
+            </div>
+            <button
+              onClick={() => onNavigate('reports')}
+              className="text-xs font-semibold text-[#6C47FF] hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              Full Forecast <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center">
+            <div className="lg:col-span-7 h-52">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={forecastSeries}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#ECEEF5" />
+                  <XAxis dataKey="horizon" tick={{ fontSize: 11, fill: '#7D859B' }} />
+                  <YAxis domain={[0, 100]} tick={{ fontSize: 11, fill: '#7D859B' }} unit="%" />
+                  <Tooltip />
+                  <ReferenceLine
+                    y={90}
+                    stroke="#EF4444"
+                    strokeDasharray="4 4"
+                    label={{
+                      value: '90% Overflow',
+                      fontSize: 10,
+                      fill: '#EF4444',
+                      position: 'insideBottomRight',
+                    }}
+                  />
+                  {topPredictable.map((b, i) => (
+                    <Line
+                      key={b.id}
+                      type="monotone"
+                      dataKey={b.id}
+                      name={`${b.id} (${b.location})`}
+                      stroke={LINE_COLORS[i % LINE_COLORS.length]}
+                      strokeWidth={2.5}
+                      dot={{ r: 3 }}
+                      activeDot={{ r: 5 }}
+                    />
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+
+            <div className="lg:col-span-5 space-y-2">
+              {topPredictable.map((pb, i) => {
+                const fullBin = snapshot?.bins?.find((x) => x.id === pb.id);
+                return (
+                  <button
+                    key={pb.id}
+                    onClick={() => fullBin && onSelectBin(fullBin)}
+                    className="w-full text-left px-3 py-2 rounded-xl bg-[#FAFBFD] hover:bg-[#F3F4FA] border border-[#ECEEF5] flex items-center justify-between gap-2 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: LINE_COLORS[i % LINE_COLORS.length] }}
+                      />
+                      <div className="min-w-0">
+                        <div className="font-bold text-xs text-[#181B2A] truncate">
+                          {pb.id} · {pb.location}
+                        </div>
+                        <div className="text-[11px] text-[#7D859B] font-mono">
+                          {fullBin?.distanceCm ?? '--'} cm · +{pb.ratePerHour}%/hr
+                        </div>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="text-xs font-extrabold text-[#181B2A]">
+                        {pb.fillPct}%
+                      </div>
+                      <div
+                        className={`text-[10px] font-semibold ${
+                          pb.hoursToOverflow === 0 ? 'text-rose-600' : 'text-[#6C47FF]'
+                        }`}
+                      >
+                        {pb.hoursToOverflow === 0
+                          ? 'Overflowing'
+                          : `Full in ${pb.hoursToOverflow}h`}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 
@@ -256,8 +371,8 @@ export default function DashboardView({
                     onClick={() => targetBin && onSelectBin(targetBin)}
                     className={`text-left rounded-2xl p-3.5 border transition-all hover:shadow-sm cursor-pointer ${
                       isCrit
-                        ? 'bg-rose-50/70 border-rose-200/80'
-                        : 'bg-amber-50/70 border-amber-200/80'
+                        ? 'bg-rose-50/75 border-rose-200/80'
+                        : 'bg-amber-50/75 border-amber-200/80'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -289,11 +404,16 @@ export default function DashboardView({
                       </span>
                     </div>
                     <div
-                      className={`mt-2.5 text-xs font-semibold ${
+                      className={`mt-2.5 text-xs font-semibold flex items-center justify-between ${
                         isCrit ? 'text-rose-700' : 'text-amber-700'
                       }`}
                     >
-                      {isCrit ? 'Overflowing' : 'Almost full'} · {alert.fillPct}% full
+                      <span>
+                        {isCrit ? 'Overflowing' : 'Almost full'} · {alert.fillPct}%
+                      </span>
+                      <span className="font-mono text-[11px]">
+                        {targetBin?.distanceCm ?? '--'} cm
+                      </span>
                     </div>
                   </button>
                 );
@@ -311,7 +431,7 @@ export default function DashboardView({
             <h3 className="font-bold text-[15px] text-[#181B2A]">Priority Bins</h3>
           </div>
           <p className="text-xs text-[#7D859B] mb-4">
-            Collect these first · Ranked by fill &amp; overflow ETA
+            Collect these first · Sensor cm &amp; overflow ETA
           </p>
 
           <div className="space-y-2.5">
@@ -321,7 +441,7 @@ export default function DashboardView({
                 <button
                   key={bin.id}
                   onClick={() => onSelectBin(bin)}
-                  className="w-full text-left rounded-2xl p-3 bg-[#FAFBFD] hover:bg-[#F3F4FA] border border-[#ECEEF5] transition-all cursor-pointer group"
+                  className="w-full text-left rounded-2xl p-3 bg-[#FAFBFD] hover:bg-[#F3F4FA] border border-[#ECEEF5] transition-all cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -334,6 +454,9 @@ export default function DashboardView({
                       <div className="min-w-0">
                         <div className="font-bold text-xs text-[#181B2A] flex items-center gap-1.5">
                           <span>{bin.id}</span>
+                          <span className="font-mono text-[10px] text-[#7D859B]">
+                            {bin.distanceCm}cm
+                          </span>
                           {bin.sensorSource === 'wokwi-live' && (
                             <Cpu className="w-3 h-3 text-emerald-600" title="Wokwi Live" />
                           )}
@@ -350,10 +473,10 @@ export default function DashboardView({
                       >
                         {bin.fillPct}%
                       </div>
-                      <div className="text-[10px] text-[#7D859B]">
+                      <div className="text-[10px] font-medium text-[#7D859B]">
                         {bin.prediction?.hoursToOverflow === 0
                           ? 'Now'
-                          : `${bin.prediction?.hoursToOverflow}h`}
+                          : `ETA ${bin.prediction?.hoursToOverflow}h`}
                       </div>
                     </div>
                   </div>
@@ -384,7 +507,7 @@ export default function DashboardView({
               </div>
               <div className="text-xs text-[#6B7280]">
                 {primaryTruck?.status === 'en_route'
-                  ? `En route · ${primaryTruck.collectedInRun}/${primaryTruck.activeStops?.length || 0} collected`
+                  ? `Collecting ${primaryTruck.collectedInRun}/${primaryTruck.activeStops?.length || 0} stops`
                   : `Next run ${primaryTruck?.nextRun || '4:30 PM'} · ${route?.stops?.length || 0} stops`}
               </div>
             </div>
@@ -394,7 +517,7 @@ export default function DashboardView({
             onClick={onDispatchRoute}
             className="w-full py-3 rounded-2xl smartbin-gradient smartbin-gradient-hover text-white font-semibold text-sm shadow-lg shadow-purple-500/25 transition-all cursor-pointer"
           >
-            {primaryTruck?.status === 'en_route' ? 'View Live Run' : 'Plan route'}
+            {primaryTruck?.status === 'en_route' ? 'Track Live Truck' : 'Plan route'}
           </button>
         </div>
       </div>

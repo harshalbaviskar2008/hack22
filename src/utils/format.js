@@ -1,3 +1,5 @@
+import { getCloudConfig } from '../lib/supabaseClient';
+
 export const STATUS_META = {
   empty: {
     label: 'Empty',
@@ -39,7 +41,10 @@ export const STATUS_META = {
 
 export function timeAgo(isoStr) {
   if (!isoStr) return 'Now';
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000));
+  const diffSec = Math.max(
+    0,
+    Math.floor((Date.now() - new Date(isoStr).getTime()) / 1000)
+  );
   if (diffSec < 45) return 'Now';
   if (diffSec < 3600) return `${Math.floor(diffSec / 60)} min ago`;
   if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
@@ -54,8 +59,13 @@ export function formatTime(isoStr) {
   });
 }
 
+export function resolveApiUrl(path) {
+  const { apiBaseUrl } = getCloudConfig();
+  return apiBaseUrl ? `${apiBaseUrl}${path}` : path;
+}
+
 export async function apiPost(url, body = {}) {
-  const res = await fetch(url, {
+  const res = await fetch(resolveApiUrl(url), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

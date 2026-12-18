@@ -18,11 +18,17 @@ export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
   const [selectedTruck, setSelectedTruck] = useState('T-07');
   const [customRoute, setCustomRoute] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [animTruck, setAnimTruck] = useState(null);
 
   const activeRoute = customRoute || snapshot?.route;
-  const truckObj =
+  const baseTruck =
     snapshot?.trucks?.find((t) => t.id === selectedTruck) ||
     snapshot?.trucks?.[0];
+  const truckObj = animTruck || baseTruck;
+
+  const displayTrucks = (snapshot?.trucks || []).map((t) =>
+    animTruck && t.id === animTruck.id ? animTruck : t
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -41,13 +47,49 @@ export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
   }, [zone, minFillPct, maxStops, snapshot?.timestamp]);
 
   async function handleDispatch() {
+    const waypoints = activeRoute?.roadTrack?.waypoints || [];
+    const stops = activeRoute?.stops || [];
+    if (!stops.length) return;
+
     setBusy(true);
     try {
+      // Trigger backend/Supabase collection run
       await apiPost('/api/route/dispatch', {
         truckId: selectedTruck,
         zone,
         minFillPct,
       });
+
+      // Animate truck driving street-by-street along the track
+      if (waypoints.length > 1) {
+        for (let i = 0; i < waypoints.length; i++) {
+          const curr = waypoints[i];
+          const prev = i > 0 ? waypoints[i - 1] : curr;
+          const dx = curr.x - prev.x;
+          const dy = curr.y - prev.y;
+          const headingDeg =
+            Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5
+              ? Math.round((Math.atan2(dy, dx) * 180) / Math.PI)
+              : 0;
+          setAnimTruck({
+            ...(baseTruck || { id: selectedTruck, name: `Truck ${selectedTruck}` }),
+            status: 'en_route',
+            x: curr.x,
+            y: curr.y,
+            headingDeg,
+            activeWaypoints: waypoints,
+            activeWaypointIndex: i,
+            activeStops: stops,
+            collectedInRun: Math.min(
+              stops.length,
+              Math.ceil(((i + 1) / waypoints.length) * stops.length)
+            ),
+          });
+          await new Promise((r) => setTimeout(r, 450));
+        }
+        setAnimTruck(null);
+      }
+
       await onRefresh?.();
     } finally {
       setBusy(false);
@@ -214,7 +256,7 @@ export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
             bins={snapshot?.bins || []}
             route={activeRoute}
             depot={snapshot?.depot}
-            trucks={snapshot?.trucks || []}
+            trucks={displayTrucks}
             onSelectBin={onSelectBin}
             showRoute={true}
           />

@@ -1,45 +1,34 @@
+import {
+  roadDistanceKmBetweenNodes,
+  buildFullRoadTrack,
+} from '../shared/cityGraph.mjs';
+
 /**
  * Collection route optimization engine using Priority-Weighted Nearest Neighbor
- * followed by 2-Opt local search refinement.
+ * + 2-Opt local search over the city street road graph.
  */
 
-export function haversineKm(lat1, lng1, lat2, lng2) {
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) ** 2;
-  // City street Manhattan-ish detour factor ~1.28x
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)) * 1.28;
+function legDistanceKm(a, b) {
+  if (a.roadNodeId && b.roadNodeId) {
+    return roadDistanceKmBetweenNodes(a.roadNodeId, b.roadNodeId);
+  }
+  return (Math.hypot((b.x || 0) - (a.x || 0), (b.y || 0) - (a.y || 0)) / 1000) * 5.0;
 }
 
 function routeDistanceKm(stops, depot) {
   if (!stops.length) return 0;
-  let total = haversineKm(depot.lat, depot.lng, stops[0].lat, stops[0].lng);
+  let total = legDistanceKm(depot, stops[0]);
   for (let i = 0; i < stops.length - 1; i++) {
-    total += haversineKm(
-      stops[i].lat,
-      stops[i].lng,
-      stops[i + 1].lat,
-      stops[i + 1].lng
-    );
+    total += legDistanceKm(stops[i], stops[i + 1]);
   }
-  total += haversineKm(
-    stops[stops.length - 1].lat,
-    stops[stops.length - 1].lng,
-    depot.lat,
-    depot.lng
-  );
+  total += legDistanceKm(stops[stops.length - 1], depot);
   return total;
 }
 
 export function optimizeCollectionRoute(
   allBins,
   depot,
-  { minFillPct = 70, maxStops = 10, zone = 'All Zones', binIds = null } = {}
+  { minFillPct = 70, maxStops = 8, zone = 'All Zones', binIds = null } = {}
 ) {
   let candidates = allBins.filter((b) => {
     if (binIds && binIds.length > 0) return binIds.includes(b.id);
@@ -47,7 +36,6 @@ export function optimizeCollectionRoute(
     return b.fillPct >= minFillPct;
   });
 
-  // Sort by priorityScore desc and cap to maxStops (truck capacity)
   candidates = [...candidates]
     .sort((a, b) => b.priorityScore - a.priorityScore || b.fillPct - a.fillPct)
     .slice(0, maxStops);
@@ -55,7 +43,7 @@ export function optimizeCollectionRoute(
   if (candidates.length === 0) {
     return {
       stops: [],
-      polyline: [],
+      roadTrack: { waypoints: [], stopIndices: [] },
       baselineDistanceKm: 0,
       optimizedDistanceKm: 0,
       distanceSavedKm: 0,
@@ -68,13 +56,13 @@ export function optimizeCollectionRoute(
     };
   }
 
-  // Baseline route: naive ID/zone order without spatial optimization
+  // Baseline route: unoptimized static ID order
   const baselineOrder = [...candidates].sort((a, b) =>
     a.id.localeCompare(b.id)
   );
   const baselineDistanceKm = routeDistanceKm(baselineOrder, depot);
 
-  // Step 1: Priority-Weighted Nearest Neighbor from depot
+  // Step 1: Priority-Weighted Nearest Neighbor along street network
   const remaining = [...candidates];
   const route = [];
   let current = depot;
@@ -85,10 +73,10 @@ export function optimizeCollectionRoute(
 
     for (let i = 0; i < remaining.length; i++) {
       const cand = remaining[i];
-      const dist = haversineKm(current.lat, current.lng, cand.lat, cand.lng);
-      // Slight urgency discount so overflowing bins near the path get visited sooner
-      const urgencyFactor = cand.fillPct >= 90 ? 0.72 : cand.fillPct >= 80 ? 0.88 : 1.0;
-      const cost = dist * urgencyFactor;
+      const dist = legDistanceKm(current, cand);
+      const urgencyDiscount =
+        cand.fillPct >= 90 ? 0.72 : cand.fillPct >= 80 ? 0.88 : 1.0;
+      const cost = dist * urgencyDiscount;
       if (cost < bestCost) {
         bestCost = cost;
         bestIdx = i;
@@ -100,7 +88,7 @@ export function optimizeCollectionRoute(
     current = nextStop;
   }
 
-  // Step 2: 2-Opt local search to eliminate crossing paths
+  // Step 2: 2-Opt local search to remove crossing street paths
   let improved = true;
   let iterations = 0;
   while (improved && iterations < 50) {
@@ -125,12 +113,8 @@ export function optimizeCollectionRoute(
   }
 
   const optimizedDistanceKm = routeDistanceKm(route, depot);
-  // Ensure baseline is at least >= optimized for realistic comparison
   const effectiveBaselineKm = Math.max(baselineDistanceKm, optimizedDistanceKm);
-  const distanceSavedKm = Math.max(
-    0,
-    effectiveBaselineKm - optimizedDistanceKm
-  );
+  const distanceSavedKm = Math.max(0, effectiveBaselineKm - optimizedDistanceKm);
   const efficiencyGainPct =
     effectiveBaselineKm > 0
       ? Number(((distanceSavedKm / effectiveBaselineKm) * 100).toFixed(1))
@@ -152,16 +136,16 @@ export function optimizeCollectionRoute(
     route.reduce((sum, b) => sum + (b.fillPct / 100) * (b.capacityKg || 120), 0)
   );
 
-  // Build cumulative distances per stop
   let cumKm = 0;
   let prev = depot;
   const stops = route.map((b, idx) => {
-    const legKm = haversineKm(prev.lat, prev.lng, b.lat, b.lng);
+    const legKm = legDistanceKm(prev, b);
     cumKm += legKm;
     prev = b;
     return {
       order: idx + 1,
       binId: b.id,
+      roadNodeId: b.roadNodeId,
       location: b.location,
       zone: b.zone,
       fillPct: b.fillPct,
@@ -177,21 +161,11 @@ export function optimizeCollectionRoute(
     };
   });
 
-  const polyline = [
-    { x: depot.x, y: depot.y, label: depot.name, isDepot: true },
-    ...stops.map((s) => ({
-      x: s.x,
-      y: s.y,
-      binId: s.binId,
-      order: s.order,
-      status: s.status,
-    })),
-    { x: depot.x, y: depot.y, label: depot.name, isDepot: true },
-  ];
+  const roadTrack = buildFullRoadTrack(depot.roadNodeId || 'n_depot', stops);
 
   return {
     stops,
-    polyline,
+    roadTrack,
     baselineDistanceKm: Number(effectiveBaselineKm.toFixed(2)),
     optimizedDistanceKm: Number(optimizedDistanceKm.toFixed(2)),
     distanceSavedKm: Number(distanceSavedKm.toFixed(2)),

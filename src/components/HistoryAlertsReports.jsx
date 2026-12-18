@@ -20,7 +20,7 @@ import {
   Tooltip,
   CartesianGrid,
 } from 'recharts';
-import { STATUS_META, apiPost, timeAgo } from '../utils/format';
+import { STATUS_META, apiPost, timeAgo, resolveApiUrl } from '../utils/format';
 
 export function HistoryView({ snapshot }) {
   const records = snapshot?.collectionHistory || [];
@@ -280,7 +280,7 @@ export function ReportsView({ snapshot, onSelectBin }) {
           </p>
         </div>
         <a
-          href="/api/reports/export"
+          href={resolveApiUrl('/api/reports/export')}
           download="smartbin-municipal-report.csv"
           className="px-4 py-2 rounded-xl smartbin-gradient text-white text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-purple-500/20"
         >

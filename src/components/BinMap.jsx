@@ -1,11 +1,17 @@
 import { useState } from 'react';
-import { Plus, Minus, Truck, RotateCcw, Cpu } from 'lucide-react';
+import { Plus, Minus, Truck, RotateCcw, Cpu, Navigation } from 'lucide-react';
 import { STATUS_META } from '../utils/format';
+import {
+  ROAD_NODES,
+  ROAD_EDGES,
+  DEPOT_NODE,
+  buildFullRoadTrack,
+} from '../../shared/cityGraph.mjs';
 
 export default function BinMap({
   bins = [],
   route = null,
-  depot = { x: 41, y: 44, name: 'Central Depot' },
+  depot = DEPOT_NODE,
   trucks = [],
   selectedBinId = null,
   onSelectBin,
@@ -33,10 +39,43 @@ export default function BinMap({
 
   const activeTruck = trucks.find((t) => t.status === 'en_route') || trucks[0];
 
-  const polylinePoints =
-    showRoute && route?.polyline?.length > 1
-      ? route.polyline.map((p) => `${p.x * 10},${p.y * 6}`).join(' ')
+  // Build street-snapped waypoints for the route track
+  const roadTrack =
+    route?.roadTrack?.waypoints?.length > 1
+      ? route.roadTrack
+      : route?.stops?.length > 0
+      ? buildFullRoadTrack(depot.roadNodeId || 'n_depot', route.stops)
+      : { waypoints: [], stopIndices: [] };
+
+  const waypoints = roadTrack.waypoints || [];
+  const fullTrackPoints =
+    showRoute && waypoints.length > 1
+      ? waypoints.map((p) => `${p.x},${p.y}`).join(' ')
       : '';
+
+  // Split completed vs remaining track when truck is driving along the route
+  let completedPoints = '';
+  let remainingPoints = fullTrackPoints;
+  if (
+    showRoute &&
+    activeTruck?.status === 'en_route' &&
+    activeTruck.activeWaypoints?.length > 1 &&
+    activeTruck.activeWaypointIndex >= 0
+  ) {
+    const awp = activeTruck.activeWaypoints;
+    const idx = Math.min(awp.length - 1, activeTruck.activeWaypointIndex);
+    completedPoints = awp
+      .slice(0, idx + 1)
+      .map((p) => `${p.x},${p.y}`)
+      .join(' ');
+    remainingPoints = awp
+      .slice(idx)
+      .map((p) => `${p.x},${p.y}`)
+      .join(' ');
+  }
+
+  const truckAngle = activeTruck?.headingDeg || 0;
+  const flipTruck = Math.abs(truckAngle) > 90;
 
   return (
     <div className="flex flex-col h-full">
@@ -63,12 +102,19 @@ export default function BinMap({
             </button>
           ))}
         </div>
+
+        {showRoute && route?.stops?.length > 0 && (
+          <span className="text-[11px] font-semibold text-[#6C47FF] flex items-center gap-1">
+            <Navigation className="w-3 h-3" />
+            Street-routed · {route.stops.length} stops
+          </span>
+        )}
       </div>
 
-      {/* Stylized Interactive City Map */}
+      {/* Stylized City Road-Network Map */}
       <div
-        className={`relative w-full rounded-2xl overflow-hidden border border-[#E6E9F2] bg-[#EFF2F8] select-none ${
-          compact ? 'h-[310px]' : 'h-[470px]'
+        className={`relative w-full rounded-2xl overflow-hidden border border-[#E5E8F2] bg-[#ECEFF6] select-none ${
+          compact ? 'h-[325px]' : 'h-[490px]'
         }`}
       >
         <div
@@ -76,188 +122,285 @@ export default function BinMap({
           style={{ transform: `scale(${zoom})` }}
         >
           <svg
-            viewBox="0 0 1000 600"
+            viewBox="0 0 1000 620"
             className="w-full h-full"
             preserveAspectRatio="xMidYMid slice"
           >
-            {/* Base Blocks */}
-            <rect x="0" y="0" width="1000" height="600" fill="#EEF1F7" />
+            <defs>
+              <filter id="softGlow" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="3" result="blur" />
+                <feComposite in="SourceGraphic" in2="blur" operator="over" />
+              </filter>
+            </defs>
 
-            {/* City Parks */}
-            <ellipse cx="670" cy="145" rx="115" ry="68" fill="#D5EDD9" opacity="0.85" />
-            <ellipse cx="830" cy="240" rx="68" ry="85" fill="#CFE9D5" opacity="0.8" />
-            <rect x="110" y="345" width="130" height="90" rx="28" fill="#D9EEDC" opacity="0.7" />
-            <ellipse cx="520" cy="480" rx="95" ry="45" fill="#D8EEDD" opacity="0.6" />
+            {/* City Base Land */}
+            <rect x="0" y="0" width="1000" height="620" fill="#EAEFF6" />
 
-            {/* River / Lake Ribbon */}
+            {/* Subtle Urban Building Footprints */}
+            <g fill="#E0E5F0" opacity="0.72">
+              <rect x="175" y="140" width="115" height="62" rx="10" />
+              <rect x="360" y="140" width="125" height="62" rx="10" />
+              <rect x="175" y="268" width="115" height="78" rx="10" />
+              <rect x="360" y="268" width="125" height="78" rx="10" />
+              <rect x="555" y="268" width="108" height="78" rx="10" />
+              <rect x="555" y="405" width="108" height="76" rx="10" />
+              <rect x="730" y="410" width="85" height="72" rx="10" />
+              <rect x="175" y="410" width="110" height="70" rx="10" />
+            </g>
+
+            {/* City Parks & Green Zones */}
+            <ellipse cx="620" cy="128" rx="128" ry="62" fill="#D2EBD7" opacity="0.92" />
+            <ellipse cx="785" cy="175" rx="68" ry="44" fill="#CBE7D1" opacity="0.85" />
+            <rect x="85" y="280" width="42" height="125" rx="18" fill="#D5EDD9" opacity="0.8" />
+            <ellipse cx="445" cy="545" rx="95" ry="36" fill="#D6EEDB" opacity="0.75" />
+
+            {/* Lake & River Ribbon */}
             <path
-              d="M 885 -10 C 860 150, 920 300, 880 460 C 860 540, 895 585, 920 620"
+              d="M 925 -15 C 905 140, 955 280, 920 445 C 900 535, 930 595, 950 635"
               fill="none"
-              stroke="#C9E2F8"
-              strokeWidth="36"
+              stroke="#C2DDF8"
+              strokeWidth="42"
               strokeLinecap="round"
             />
+            <ellipse cx="935" cy="215" rx="46" ry="72" fill="#C7E1FA" opacity="0.9" />
 
-            {/* Arterial Streets */}
-            <g stroke="#FFFFFF" strokeLinecap="round" opacity="0.92">
-              <line x1="0" y1="115" x2="1000" y2="115" strokeWidth="14" />
-              <line x1="0" y1="245" x2="1000" y2="255" strokeWidth="16" />
-              <line x1="0" y1="395" x2="1000" y2="390" strokeWidth="14" />
-              <line x1="0" y1="510" x2="1000" y2="515" strokeWidth="11" />
-
-              <line x1="165" y1="0" x2="160" y2="600" strokeWidth="13" />
-              <line x1="345" y1="0" x2="355" y2="600" strokeWidth="16" />
-              <line x1="540" y1="0" x2="535" y2="600" strokeWidth="14" />
-              <line x1="740" y1="0" x2="750" y2="600" strokeWidth="15" />
-
-              {/* Diagonal Cross-Road */}
-              <path
-                d="M 165 245 Q 410 265 540 395 T 880 450"
-                fill="none"
-                stroke="#FFFFFF"
-                strokeWidth="12"
-              />
+            {/* City Street Network (Casing + Road Surface) */}
+            <g stroke="#DCE1EC" strokeWidth="22" strokeLinecap="round" strokeLinejoin="round">
+              {ROAD_EDGES.map(([a, b]) => (
+                <line
+                  key={`c-${a}-${b}`}
+                  x1={ROAD_NODES[a].x}
+                  y1={ROAD_NODES[a].y}
+                  x2={ROAD_NODES[b].x}
+                  y2={ROAD_NODES[b].y}
+                />
+              ))}
+            </g>
+            <g stroke="#FFFFFF" strokeWidth="16" strokeLinecap="round" strokeLinejoin="round">
+              {ROAD_EDGES.map(([a, b]) => (
+                <line
+                  key={`r-${a}-${b}`}
+                  x1={ROAD_NODES[a].x}
+                  y1={ROAD_NODES[a].y}
+                  x2={ROAD_NODES[b].x}
+                  y2={ROAD_NODES[b].y}
+                />
+              ))}
             </g>
 
-            {/* Zone Subtle Labels */}
-            <g fill="#959DB4" fontSize="14" fontWeight="600" opacity="0.65">
-              <text x="615" y="138">Central Park</text>
-              <text x="580" y="295">Market Area</text>
-              <text x="190" y="475">Riverside St.</text>
-              <text x="310" y="88">Station Road</text>
-              <text x="720" y="370">Bus Depot</text>
-              <text x="105" y="185">School Lane</text>
+            {/* Civic Circle Roundabout */}
+            <circle cx={ROAD_NODES.n_circle.x} cy={ROAD_NODES.n_circle.y} r="20" fill="#FFFFFF" stroke="#DCE1EC" strokeWidth="3" />
+            <circle cx={ROAD_NODES.n_circle.x} cy={ROAD_NODES.n_circle.y} r="9" fill="#D5EDD9" />
+
+            {/* District Labels */}
+            <g fill="#8B94AD" fontSize="12" fontWeight="700" opacity="0.82">
+              <text x="582" y="128">CENTRAL PARK</text>
+              <text x="572" y="212">MARKET AREA</text>
+              <text x="195" y="452">RIVERSIDE ST.</text>
+              <text x="275" y="88">STATION ROAD</text>
+              <text x="735" y="388">BUS DEPOT</text>
+              <text x="88" y="198">SCHOOL LN</text>
+              <text x="805" y="255">LAKE VIEW</text>
             </g>
 
-            {/* Optimized Collection Route Polyline */}
-            {polylinePoints && (
+            {/* Street-Snapped Optimized Collection Track */}
+            {showRoute && remainingPoints && (
               <>
                 <polyline
-                  points={polylinePoints}
+                  points={remainingPoints}
                   fill="none"
                   stroke="#6C47FF"
-                  strokeWidth="4.5"
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  opacity="0.16"
+                />
+                <polyline
+                  points={remainingPoints}
+                  fill="none"
+                  stroke="#6C47FF"
+                  strokeWidth="4"
                   strokeDasharray="10 8"
                   strokeLinecap="round"
                   strokeLinejoin="round"
-                  opacity="0.8"
+                  opacity="0.9"
                 />
               </>
             )}
 
-            {/* Depot Marker */}
-            <g transform={`translate(${depot.x * 10}, ${depot.y * 6})`}>
-              <circle r="14" fill="#FFFFFF" stroke="#6C47FF" strokeWidth="3" />
-              <circle r="5" fill="#6C47FF" />
+            {/* Completed Green Track behind Truck */}
+            {showRoute && completedPoints && (
+              <polyline
+                points={completedPoints}
+                fill="none"
+                stroke="#10B981"
+                strokeWidth="5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                opacity="0.88"
+              />
+            )}
+
+            {/* Municipal Depot Badge */}
+            <g transform={`translate(${depot.x}, ${depot.y})`}>
+              <circle r="15" fill="#FFFFFF" stroke="#6C47FF" strokeWidth="3.5" />
+              <rect x="-5" y="-5" width="10" height="10" rx="2.5" fill="#6C47FF" />
+              <text
+                y="27"
+                textAnchor="middle"
+                fill="#5A39E8"
+                fontSize="10"
+                fontWeight="800"
+              >
+                DEPOT
+              </text>
             </g>
 
-            {/* Bin Markers */}
+            {/* 12 Smart Dustbins + Street Connector Ticks */}
             {visibleBins.map((bin) => {
-              const cx = bin.x * 10;
-              const cy = bin.y * 6;
+              const roadNode = ROAD_NODES[bin.roadNodeId];
+              const meta =
+                STATUS_META[bin.status] || STATUS_META.partially_filled;
               const stopOrder = stopOrderMap.get(bin.id);
-              const meta = STATUS_META[bin.status] || STATUS_META.partially_filled;
               const isSelected = selectedBinId === bin.id;
-              const isPriorityPin = stopOrder !== undefined || bin.fillPct >= 75;
 
               return (
                 <g
                   key={bin.id}
-                  transform={`translate(${cx}, ${cy})`}
                   className="cursor-pointer"
                   onClick={() => onSelectBin?.(bin)}
                   onMouseEnter={() => setHoveredBin(bin)}
                   onMouseLeave={() => setHoveredBin(null)}
                 >
-                  {bin.status === 'overflowing' && (
-                    <circle
-                      r="20"
-                      fill={meta.color}
-                      opacity="0.22"
-                      className="animate-pulse-ring"
-                    />
-                  )}
-                  {isSelected && (
-                    <circle
-                      r="22"
-                      fill="none"
-                      stroke="#6C47FF"
-                      strokeWidth="3"
+                  {/* Connector line snapping bin to its street intersection */}
+                  {roadNode && (
+                    <line
+                      x1={roadNode.x}
+                      y1={roadNode.y}
+                      x2={bin.x}
+                      y2={bin.y}
+                      stroke={meta.color}
+                      strokeWidth="2"
+                      strokeDasharray="3 2"
+                      opacity="0.55"
                     />
                   )}
 
-                  {isPriorityPin ? (
-                    <>
+                  <g transform={`translate(${bin.x}, ${bin.y})`}>
+                    {bin.status === 'overflowing' && (
                       <circle
-                        r={stopOrder ? 16 : 13}
+                        r="22"
                         fill={meta.color}
-                        stroke="#FFFFFF"
+                        opacity="0.24"
+                        className="animate-pulse-ring"
+                      />
+                    )}
+                    {isSelected && (
+                      <circle
+                        r="22"
+                        fill="none"
+                        stroke="#6C47FF"
                         strokeWidth="3"
                       />
-                      {stopOrder ? (
-                        <text
-                          textAnchor="middle"
-                          dy="4.5"
-                          fill="#FFFFFF"
-                          fontSize="13"
-                          fontWeight="700"
-                        >
-                          {stopOrder}
-                        </text>
-                      ) : (
-                        <circle r="4" fill="#FFFFFF" />
-                      )}
-                    </>
-                  ) : (
+                    )}
+
+                    {/* Outer Marker */}
                     <circle
-                      r="8.5"
+                      r={stopOrder ? 15 : 12}
                       fill={meta.color}
                       stroke="#FFFFFF"
-                      strokeWidth="2.5"
+                      strokeWidth="3"
                     />
-                  )}
 
-                  {/* Wokwi Live Hardware Badge Dot */}
-                  {bin.sensorSource === 'wokwi-live' && (
-                    <circle
-                      cx="12"
-                      cy="-12"
-                      r="5"
-                      fill="#10B981"
-                      stroke="#FFFFFF"
-                      strokeWidth="2"
-                    />
-                  )}
+                    {stopOrder ? (
+                      <text
+                        textAnchor="middle"
+                        dy="4.5"
+                        fill="#FFFFFF"
+                        fontSize="12"
+                        fontWeight="800"
+                      >
+                        {stopOrder}
+                      </text>
+                    ) : (
+                      <circle r="4" fill="#FFFFFF" />
+                    )}
+
+                    {/* Bin ID Mini Tag */}
+                    <g transform="translate(0, 22)">
+                      <rect
+                        x="-22"
+                        y="-7"
+                        width="44"
+                        height="14"
+                        rx="7"
+                        fill="#FFFFFF"
+                        stroke="#E3E7F2"
+                        strokeWidth="1"
+                      />
+                      <text
+                        textAnchor="middle"
+                        dy="3"
+                        fill="#23283D"
+                        fontSize="9"
+                        fontWeight="700"
+                      >
+                        {bin.id}
+                      </text>
+                    </g>
+
+                    {/* Wokwi Live Indicator */}
+                    {bin.sensorSource === 'wokwi-live' && (
+                      <circle
+                        cx="12"
+                        cy="-12"
+                        r="5"
+                        fill="#10B981"
+                        stroke="#FFFFFF"
+                        strokeWidth="2"
+                      />
+                    )}
+                  </g>
                 </g>
               );
             })}
 
-            {/* Active Truck Marker */}
+            {/* Vector Garbage Truck following Street Track */}
             {activeTruck && (
               <g
-                transform={`translate(${activeTruck.x * 10}, ${activeTruck.y * 6})`}
-                style={{ transition: 'transform 0.7s ease-in-out' }}
+                transform={`translate(${activeTruck.x}, ${activeTruck.y})`}
+                style={{ transition: 'transform 0.55s linear' }}
               >
-                <circle r="22" fill="#6C47FF" opacity="0.18" />
-                <rect
-                  x="-17"
-                  y="-17"
-                  width="34"
-                  height="34"
-                  rx="11"
-                  fill="#6C47FF"
-                  stroke="#FFFFFF"
-                  strokeWidth="3"
-                />
-                <text
-                  textAnchor="middle"
-                  dy="4"
-                  fill="#FFFFFF"
-                  fontSize="11"
-                  fontWeight="700"
+                <circle r="24" fill="#6C47FF" opacity="0.16" />
+                <g
+                  transform={`rotate(${flipTruck ? truckAngle + 180 : truckAngle}) scale(${
+                    flipTruck ? -1 : 1
+                  }, 1)`}
                 >
-                  {activeTruck.id}
-                </text>
+                  {/* Truck shadow */}
+                  <rect
+                    x="-19"
+                    y="-11"
+                    width="38"
+                    height="22"
+                    rx="7"
+                    fill="#6C47FF"
+                    stroke="#FFFFFF"
+                    strokeWidth="2.5"
+                  />
+                  {/* Compactor Body */}
+                  <rect x="-15" y="-7" width="19" height="14" rx="2.5" fill="#FFFFFF" opacity="0.92" />
+                  {/* Cab */}
+                  <path
+                    d="M 6 -6 L 14 -6 L 16 -1 L 16 7 L 6 7 Z"
+                    fill="#EDE8FF"
+                  />
+                  {/* Windshield */}
+                  <rect x="9" y="-4" width="5" height="5" rx="1" fill="#6C47FF" />
+                  {/* Wheels */}
+                  <circle cx="-9" cy="10" r="3" fill="#181B2A" stroke="#FFFFFF" strokeWidth="1" />
+                  <circle cx="10" cy="10" r="3" fill="#181B2A" stroke="#FFFFFF" strokeWidth="1" />
+                </g>
               </g>
             )}
           </svg>
@@ -266,7 +409,7 @@ export default function BinMap({
         {/* Zoom Controls */}
         <div className="absolute right-3 bottom-3 flex flex-col gap-1.5">
           <button
-            onClick={() => setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))}
+            onClick={() => setZoom((z) => Math.min(1.55, Number((z + 0.15).toFixed(2))))}
             className="w-8 h-8 rounded-full bg-white/95 border border-[#E2E5F0] shadow-sm flex items-center justify-center text-[#454D66] hover:bg-white cursor-pointer"
             title="Zoom in"
           >
@@ -306,14 +449,14 @@ export default function BinMap({
             >
               {activeTruck.status === 'en_route'
                 ? `Collecting ${activeTruck.collectedInRun}/${activeTruck.activeStops?.length || 0}`
-                : 'Standby at Depot'}
+                : 'Ready at Depot'}
             </span>
           </div>
         )}
 
         {/* Hover Tooltip */}
         {hoveredBin && (
-          <div className="absolute left-3 bottom-3 bg-white/98 backdrop-blur border border-[#E2E5F0] rounded-2xl p-3 shadow-lg max-w-[240px] pointer-events-none">
+          <div className="absolute left-3 bottom-3 bg-white/98 backdrop-blur border border-[#E2E5F0] rounded-2xl p-3 shadow-lg max-w-[250px] pointer-events-none">
             <div className="flex items-center justify-between gap-2 mb-1">
               <span className="font-bold text-xs text-[#181B2A]">
                 {hoveredBin.id} · {hoveredBin.location}
@@ -337,7 +480,7 @@ export default function BinMap({
                 </span>
               </div>
               <div>
-                Overflow ETA:{' '}
+                Rate: +{hoveredBin.prediction?.ratePerHour}%/hr · Overflow ETA:{' '}
                 <span className="font-semibold text-[#181B2A]">
                   {hoveredBin.prediction?.hoursToOverflow === 0
                     ? 'Now'
@@ -345,7 +488,7 @@ export default function BinMap({
                 </span>
               </div>
               <div className="text-[#6C47FF] font-medium pt-0.5">
-                Click bin to inspect ESP32 sensor →
+                Click bin to adjust sensor / inspect →
               </div>
             </div>
           </div>
@@ -373,7 +516,7 @@ export default function BinMap({
           </span>
         </div>
         <span className="text-[11px] text-[#7D859B]">
-          Click any bin to open ESP32 sensor twin
+          Dashed purple = optimized street track
         </span>
       </div>
     </div>

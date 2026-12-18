@@ -4,7 +4,7 @@
   "editor": "wokwi",
   "parts": [
     {
-      "type": "board-esp32-devkit-v1",
+      "type": "wokwi-esp32-devkit-v1",
       "id": "esp",
       "top": 40,
       "left": -20,
@@ -13,42 +13,49 @@
     {
       "type": "wokwi-hc-sr04",
       "id": "ultrasonic1",
-      "top": -150,
-      "left": -30,
+      "top": -155,
+      "left": -35,
       "attrs": { "distance": "14" }
     },
     {
       "type": "board-ssd1306",
       "id": "oled1",
-      "top": -130,
+      "top": -135,
       "left": 210,
       "attrs": { "i2cAddress": "0x3c" }
     },
     {
+      "type": "wokwi-pushbutton",
+      "id": "btnBin",
+      "top": 35,
+      "left": 215,
+      "attrs": { "color": "blue", "label": "NEXT BIN" }
+    },
+    {
       "type": "wokwi-led",
       "id": "ledGreen",
-      "top": 120,
+      "top": 125,
       "left": 200,
       "attrs": { "color": "green", "label": "NORMAL" }
     },
     {
       "type": "wokwi-led",
       "id": "ledYellow",
-      "top": 120,
+      "top": 125,
       "left": 250,
-      "attrs": { "color": "yellow", "label": "NEARLY FULL" }
+      "attrs": { "color": "yellow", "label": "ALMOST FULL" }
     },
     {
       "type": "wokwi-led",
       "id": "ledRed",
-      "top": 120,
+      "top": 125,
       "left": 300,
       "attrs": { "color": "red", "label": "OVERFLOW" }
     },
     {
       "type": "wokwi-resistor",
       "id": "r1",
-      "top": 200,
+      "top": 205,
       "left": 195,
       "rotate": 90,
       "attrs": { "value": "220" }
@@ -56,7 +63,7 @@
     {
       "type": "wokwi-resistor",
       "id": "r2",
-      "top": 200,
+      "top": 205,
       "left": 245,
       "rotate": 90,
       "attrs": { "value": "220" }
@@ -64,7 +71,7 @@
     {
       "type": "wokwi-resistor",
       "id": "r3",
-      "top": 200,
+      "top": 205,
       "left": 295,
       "rotate": 90,
       "attrs": { "value": "220" }
@@ -72,8 +79,8 @@
     {
       "type": "wokwi-buzzer",
       "id": "buzzer1",
-      "top": 20,
-      "left": 250,
+      "top": 25,
+      "left": 295,
       "attrs": { "volume": "0.5" }
     }
   ],
@@ -88,6 +95,8 @@
     [ "oled1:GND", "esp:GND.2", "black", [ "v30", "h-140" ] ],
     [ "oled1:SDA", "esp:D21", "green", [ "v40", "h-90", "v100" ] ],
     [ "oled1:SCL", "esp:D22", "orange", [ "v50", "h-80", "v80" ] ],
+    [ "btnBin:1.l", "esp:D26", "blue", [ "h-25", "v80" ] ],
+    [ "btnBin:2.l", "esp:GND.2", "black", [ "h-15", "v40" ] ],
     [ "ledGreen:A", "r1:1", "green", [ "v0" ] ],
     [ "r1:2", "esp:D12", "green", [ "v30", "h-240", "v-80" ] ],
     [ "ledGreen:C", "esp:GND.1", "black", [ "v10", "h-180" ] ],

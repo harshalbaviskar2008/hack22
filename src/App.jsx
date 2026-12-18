@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { MapPin, Clock, Settings as SettingsIcon, Search } from 'lucide-react';
+import { MapPin, Clock, Settings as SettingsIcon, Search, Cloud, Cpu } from 'lucide-react';
 import Sidebar from './components/Sidebar';
 import DashboardView from './components/DashboardView';
 import BinMap from './components/BinMap';
@@ -12,7 +12,9 @@ import {
 import Esp32WokwiLab from './components/Esp32WokwiLab';
 import SettingsView from './components/SettingsView';
 import BinSensorModal from './components/BinSensorModal';
-import { STATUS_META, apiPost } from './utils/format';
+import { STATUS_META, apiPost, resolveApiUrl } from './utils/format';
+import { createSupabaseIfConfigured, getCloudConfig } from './lib/supabaseClient';
+import { fetchSnapshotFromSupabase } from './lib/supabaseSnapshot';
 
 const PAGE_TITLES = {
   dashboard: {
@@ -56,18 +58,36 @@ export default function App() {
   const [selectedBinId, setSelectedBinId] = useState(null);
   const [nowClock, setNowClock] = useState(new Date());
   const [mapSearch, setMapSearch] = useState('');
+  const [workerNotice, setWorkerNotice] = useState('');
+
+  const cloudCfg = getCloudConfig();
+  const isCloudMode = Boolean(cloudCfg.supabaseUrl && cloudCfg.apiBaseUrl);
 
   const fetchState = useCallback(async (selectedZone = zone) => {
     try {
       const res = await fetch(
-        `/api/state?zone=${encodeURIComponent(selectedZone)}`
+        resolveApiUrl(`/api/state?zone=${encodeURIComponent(selectedZone)}`)
       );
       if (res.ok) {
         const data = await res.json();
         setRawSnapshot(data);
+        setWorkerNotice('');
+        return;
       }
+      const errBody = await res.json().catch(() => ({}));
+      if (errBody.error) setWorkerNotice(errBody.error);
     } catch {
-      // ignore transient network error
+      // Fallback to direct Supabase read below
+    }
+
+    const supabase = createSupabaseIfConfigured();
+    if (supabase) {
+      try {
+        const sbData = await fetchSnapshotFromSupabase(supabase, selectedZone);
+        setRawSnapshot(sbData);
+      } catch (err) {
+        setWorkerNotice(err.message);
+      }
     }
   }, [zone]);
 
@@ -75,8 +95,29 @@ export default function App() {
     fetchState(zone);
   }, [zone, fetchState]);
 
-  // WebSocket live subscription
+  // Supabase Realtime + Local WebSocket live subscription
   useEffect(() => {
+    const supabase = createSupabaseIfConfigured();
+    let channel = null;
+
+    if (supabase) {
+      channel = supabase
+        .channel('smartbin-realtime')
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'bins' }, () => fetchState(zone))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'alerts' }, () => fetchState(zone))
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'trucks' }, () => fetchState(zone))
+        .subscribe();
+    }
+
+    if (cloudCfg.apiBaseUrl) {
+      // Poll Cloudflare Worker every 2s so Wokwi updates show up immediately
+      const pollId = setInterval(() => fetchState(zone), 2000);
+      return () => {
+        clearInterval(pollId);
+        if (channel) supabase?.removeChannel(channel);
+      };
+    }
+
     let ws;
     let reconnectTimer;
     let closed = false;
@@ -106,8 +147,9 @@ export default function App() {
       closed = true;
       clearTimeout(reconnectTimer);
       ws?.close();
+      if (channel) supabase?.removeChannel(channel);
     };
-  }, []);
+  }, [zone, fetchState, cloudCfg.apiBaseUrl]);
 
   // Clock tick
   useEffect(() => {
@@ -194,6 +236,36 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-3 flex-wrap">
+            {/* Quick Circuit Simulator Shortcut */}
+            <button
+              onClick={() => setActiveTab('wokwi')}
+              className={`px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer transition-all ${
+                activeTab === 'wokwi'
+                  ? 'smartbin-gradient text-white'
+                  : 'bg-[#F4F0FF] border border-[#E0D6FF] text-[#6C47FF] hover:bg-[#EAE2FF]'
+              }`}
+              title="Open built-in ESP32 + HC-SR04 Circuit Simulator"
+            >
+              <Cpu className="w-3.5 h-3.5" />
+              <span>Circuit Simulator</span>
+            </button>
+
+            {/* Cloud / Local Mode Pill */}
+            <button
+              onClick={() => setActiveTab('settings')}
+              className={`px-3 py-2 rounded-full border text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer ${
+                isCloudMode
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : 'bg-white border-[#ECEEF5] text-[#5C647B] hover:bg-[#FAFBFD]'
+              }`}
+              title="Configure Supabase & Cloudflare"
+            >
+              <Cloud className="w-3.5 h-3.5 text-[#6C47FF]" />
+              <span>
+                {isCloudMode ? 'Cloudflare + Supabase' : 'Local Sim (Cloud Ready)'}
+              </span>
+            </button>
+
             {/* Zone Selector */}
             <div className="bg-white border border-[#ECEEF5] rounded-full px-3.5 py-2 flex items-center gap-2 shadow-xs">
               <MapPin className="w-4 h-4 text-[#6C47FF]" />
@@ -241,6 +313,19 @@ export default function App() {
             </div>
           </div>
         </header>
+
+        {/* Worker Secret Reminder Banner (when reading directly from Supabase) */}
+        {workerNotice && (
+          <div className="mb-4 rounded-2xl bg-amber-50 border border-amber-200 px-4 py-2.5 text-xs text-amber-800 flex flex-wrap items-center justify-between gap-2">
+            <span>
+              <strong>Supabase Connected (Read Mode):</strong> {workerNotice} Run{' '}
+              <code className="font-mono bg-white px-1.5 py-0.5 rounded border border-amber-200">
+                npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
+              </code>{' '}
+              to enable Wokwi live writes &amp; dashboard actions.
+            </span>
+          </div>
+        )}
 
         {/* Active View Content */}
         {!snapshot ? (

@@ -1,9 +1,19 @@
 import { useState } from 'react';
-import { Settings, PlusCircle, Sliders } from 'lucide-react';
+import { Cloud, PlusCircle, Sliders, Check } from 'lucide-react';
 import { apiPost } from '../utils/format';
+import { getCloudConfig } from '../lib/supabaseClient';
 
 export default function SettingsView({ snapshot, onRefresh }) {
   const settings = snapshot?.settings || {};
+  const existingCloud = getCloudConfig();
+
+  const [cloudCfg, setCloudCfg] = useState({
+    apiBaseUrl: existingCloud.apiBaseUrl,
+    supabaseUrl: existingCloud.supabaseUrl,
+    supabaseAnonKey: existingCloud.supabaseAnonKey,
+  });
+  const [cloudSaved, setCloudSaved] = useState(false);
+
   const [newBin, setNewBin] = useState({
     id: '',
     location: '',
@@ -16,6 +26,18 @@ export default function SettingsView({ snapshot, onRefresh }) {
   async function updateSetting(partial) {
     await apiPost('/api/settings', partial);
     onRefresh?.();
+  }
+
+  function handleSaveCloud(e) {
+    e.preventDefault();
+    window.localStorage.setItem('smartbin_api_base_url', cloudCfg.apiBaseUrl.trim());
+    window.localStorage.setItem('smartbin_supabase_url', cloudCfg.supabaseUrl.trim());
+    window.localStorage.setItem('smartbin_supabase_anon_key', cloudCfg.supabaseAnonKey.trim());
+    setCloudSaved(true);
+    setTimeout(() => {
+      setCloudSaved(false);
+      window.location.reload();
+    }, 900);
   }
 
   async function handleAddBin(e) {
@@ -38,6 +60,68 @@ export default function SettingsView({ snapshot, onRefresh }) {
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {/* Supabase & Cloudflare Cloud Configuration */}
+      <div className="smartbin-card p-6 space-y-4 lg:col-span-2">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-2 font-bold text-base text-[#181B2A]">
+            <Cloud className="w-4 h-4 text-[#6C47FF]" />
+            Supabase &amp; Cloudflare Edge Configuration
+          </div>
+          <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-purple-50 text-[#6C47FF]">
+            {cloudCfg.supabaseUrl ? 'Supabase Configured' : 'Local Engine Active (Cloud Ready)'}
+          </span>
+        </div>
+        <p className="text-xs text-[#7D859B]">
+          Connect your deployed Cloudflare Worker (<code className="font-mono">cloudflare/worker.js</code>) and Supabase project (<code className="font-mono">supabase/schema.sql</code>) so Wokwi.com ESP32 simulations sync straight into cloud Postgres &amp; Realtime.
+        </p>
+
+        <form onSubmit={handleSaveCloud} className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="font-semibold block mb-1">
+              Cloudflare Worker API URL
+            </label>
+            <input
+              type="url"
+              placeholder="https://smartbin-iot-api.user.workers.dev"
+              value={cloudCfg.apiBaseUrl}
+              onChange={(e) => setCloudCfg({ ...cloudCfg, apiBaseUrl: e.target.value })}
+              className="w-full rounded-xl border border-[#DCE0EE] px-3 py-2 font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="font-semibold block mb-1">Supabase Project URL</label>
+            <input
+              type="url"
+              placeholder="https://xyzproject.supabase.co"
+              value={cloudCfg.supabaseUrl}
+              onChange={(e) => setCloudCfg({ ...cloudCfg, supabaseUrl: e.target.value })}
+              className="w-full rounded-xl border border-[#DCE0EE] px-3 py-2 font-mono text-[11px]"
+            />
+          </div>
+          <div>
+            <label className="font-semibold block mb-1">Supabase Anon Key</label>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                placeholder="eyJhbGciOi..."
+                value={cloudCfg.supabaseAnonKey}
+                onChange={(e) =>
+                  setCloudCfg({ ...cloudCfg, supabaseAnonKey: e.target.value })
+                }
+                className="flex-1 rounded-xl border border-[#DCE0EE] px-3 py-2 font-mono text-[11px]"
+              />
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl smartbin-gradient text-white font-semibold cursor-pointer flex items-center gap-1 shrink-0"
+              >
+                {cloudSaved ? <Check className="w-3.5 h-3.5" /> : null}
+                {cloudSaved ? 'Saved' : 'Connect'}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+
       {/* Simulation & Threshold Controls */}
       <div className="smartbin-card p-6 space-y-5">
         <div className="flex items-center gap-2 font-bold text-base text-[#181B2A]">
@@ -138,15 +222,13 @@ export default function SettingsView({ snapshot, onRefresh }) {
           Provision New Smart Dustbin + ESP32 Node
         </div>
         <p className="text-xs text-[#7D859B]">
-          Scale the city grid by deploying a new virtual dustbin with an HC-SR04 sensor node.
+          Add an additional dustbin node snapped to a city intersection.
         </p>
 
         <form onSubmit={handleAddBin} className="space-y-3.5 text-xs">
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="font-semibold block mb-1">
-                Bin ID (optional)
-              </label>
+              <label className="font-semibold block mb-1">Bin ID (optional)</label>
               <input
                 type="text"
                 placeholder="e.g. B-140"
@@ -228,11 +310,6 @@ export default function SettingsView({ snapshot, onRefresh }) {
             Deploy Smart Bin Node
           </button>
         </form>
-
-        <div className="pt-2 border-t border-[#ECEEF5] flex items-center gap-2 text-xs text-[#7D859B]">
-          <Settings className="w-3.5 h-3.5" />
-          New nodes automatically join predictive overflow tracking and route optimization.
-        </div>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   X,
   Cpu,
@@ -27,6 +27,12 @@ import { STATUS_META, apiPost, timeAgo } from '../utils/format';
 export default function BinSensorModal({ bin, onClose, onRefresh }) {
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [sliderDist, setSliderDist] = useState(bin?.distanceCm ?? 50);
+  const debounceRef = useRef(null);
+
+  useEffect(() => {
+    if (bin) setSliderDist(bin.distanceCm);
+  }, [bin?.id, bin?.distanceCm]);
 
   if (!bin) return null;
   const meta = STATUS_META[bin.status] || STATUS_META.partially_filled;
@@ -88,7 +94,7 @@ export default function BinSensorModal({ bin, onClose, onRefresh }) {
   }
 
   const wokwiSnippet = `const char* BIN_ID = "${bin.id}";
-const char* SERVER_URL = "http://host.wokwi.internal:3001/api/iot/telemetry";`;
+const char* SERVER_URL = "http://smartbin-dashboard.harshalbaviskar2008.workers.dev/api/iot/telemetry";`;
 
   function handleCopySnippet() {
     navigator.clipboard?.writeText(wokwiSnippet);
@@ -265,7 +271,7 @@ const char* SERVER_URL = "http://host.wokwi.internal:3001/api/iot/telemetry";`;
                 <div className="flex justify-between text-xs font-semibold text-[#181B2A]">
                   <span>Simulate HC-SR04 Distance</span>
                   <span className="font-mono text-[#6C47FF]">
-                    {bin.distanceCm} cm ({bin.fillPct}% full)
+                    {sliderDist} cm ({Math.round(((bin.binHeightCm - sliderDist) / bin.binHeightCm) * 100)}% full)
                   </span>
                 </div>
                 <input
@@ -273,9 +279,15 @@ const char* SERVER_URL = "http://host.wokwi.internal:3001/api/iot/telemetry";`;
                   min="0"
                   max={bin.binHeightCm}
                   step="1"
-                  value={bin.distanceCm}
-                  disabled={busy}
-                  onChange={(e) => handleDistanceChange(e.target.value)}
+                  value={sliderDist}
+                  onChange={(e) => {
+                    const next = Number(e.target.value);
+                    setSliderDist(next);
+                    if (debounceRef.current) clearTimeout(debounceRef.current);
+                    debounceRef.current = setTimeout(() => {
+                      handleDistanceChange(next);
+                    }, 180);
+                  }}
                   className="w-full accent-[#6C47FF] cursor-pointer"
                 />
                 <div className="flex justify-between text-[10px] text-[#7D859B]">
