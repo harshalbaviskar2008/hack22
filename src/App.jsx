@@ -353,6 +353,7 @@ export default function App() {
                     trucks={snapshot.trucks}
                     selectedBinId={selectedBinId}
                     onSelectBin={(bin) => setSelectedBinId(bin.id)}
+                    serverTimestamp={snapshot.timestamp}
                   />
                 </div>
                 <div className="lg:col-span-3 smartbin-card p-5 flex flex-col">

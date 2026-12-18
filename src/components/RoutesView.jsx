@@ -10,8 +10,9 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import BinMap from './BinMap';
-import { STATUS_META, apiPost, fetchOsrmTrack } from '../utils/format';
+import { STATUS_META, apiPost } from '../utils/format';
 import { nodeToLatLng } from '../../shared/cityGraph.mjs';
+import { CUSTOM_DEPOT_POS, buildCustomRoadRoute } from '../utils/customMapCoords';
 
 export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
   const [minFillPct, setMinFillPct] = useState(70);
@@ -60,39 +61,62 @@ export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
         minFillPct,
       });
 
-      const waypointsList = waypoints.length > 1
-        ? waypoints
-        : stops.map((s) => ({ x: s.x, y: s.y }));
+      const roadPts = buildCustomRoadRoute(stops);
+      const waypointsList = roadPts.length > 1
+        ? roadPts.map((pos) => ({ pos, x: 325, y: 375 }))
+        : [{ pos: CUSTOM_DEPOT_POS, x: 325, y: 375 }];
 
-      if (waypointsList.length > 1) {
-        for (let i = 0; i < waypointsList.length; i++) {
-          const curr = waypointsList[i];
-          const prev = i > 0 ? waypointsList[i - 1] : curr;
-          const dx = curr.x - prev.x;
-          const dy = curr.y - prev.y;
-          const headingDeg =
-            Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5
-              ? Math.round((Math.atan2(dy, dx) * 180) / Math.PI)
-              : 0;
-          const ll = nodeToLatLng(curr.x, curr.y);
-          setAnimTruck({
-            ...(baseTruck || { id: selectedTruck, name: `Truck ${selectedTruck}` }),
-            status: 'en_route',
-            x: curr.x,
-            y: curr.y,
-            lat: ll.lat,
-            lng: ll.lng,
-            headingDeg,
-            activeStops: stops,
-            collectedInRun: Math.min(
-              stops.length,
-              Math.ceil(((i + 1) / waypointsList.length) * stops.length)
-            ),
+      // Interpolate smooth frames along every road segment
+      const smoothFrames = [];
+      for (let i = 0; i < waypointsList.length - 1; i++) {
+        const a = waypointsList[i];
+        const b = waypointsList[i + 1];
+        for (let step = 0; step < 3; step++) {
+          const t = step / 3;
+          smoothFrames.push({
+            customLat: a.pos[0] + (b.pos[0] - a.pos[0]) * t,
+            customLng: a.pos[1] + (b.pos[1] - a.pos[1]) * t,
+            x: a.x,
+            y: a.y,
           });
-          await new Promise((r) => setTimeout(r, 380));
         }
-        setAnimTruck(null);
       }
+      smoothFrames.push({
+        customLat: CUSTOM_DEPOT_POS[0],
+        customLng: CUSTOM_DEPOT_POS[1],
+        x: snapshot?.depot?.x ?? 325,
+        y: snapshot?.depot?.y ?? 375,
+      });
+
+      for (let i = 0; i < smoothFrames.length; i++) {
+        const curr = smoothFrames[i];
+        const prev = i > 0 ? smoothFrames[i - 1] : curr;
+        const dx = curr.customLng - prev.customLng;
+        const dy = -(curr.customLat - prev.customLat);
+        const headingDeg =
+          Math.abs(dx) > 0.1 || Math.abs(dy) > 0.1
+            ? Math.round((Math.atan2(dy, dx) * 180) / Math.PI)
+            : 0;
+        const ll = nodeToLatLng(curr.x, curr.y);
+        setAnimTruck({
+          ...(baseTruck || { id: selectedTruck, name: `Truck ${selectedTruck}` }),
+          status: 'en_route',
+          customLat: curr.customLat,
+          customLng: curr.customLng,
+          x: curr.x,
+          y: curr.y,
+          lat: ll.lat,
+          lng: ll.lng,
+          headingDeg,
+          activeStops: stops,
+          collectedInRun: Math.min(
+            stops.length,
+            Math.ceil(((i + 1) / smoothFrames.length) * stops.length)
+          ),
+        });
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      setAnimTruck(null);
 
       await onRefresh?.();
     } finally {
@@ -263,6 +287,7 @@ export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
             trucks={displayTrucks}
             onSelectBin={onSelectBin}
             showRoute={true}
+            serverTimestamp={snapshot?.timestamp}
           />
         </div>
 

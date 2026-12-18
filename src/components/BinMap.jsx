@@ -7,36 +7,33 @@ import {
   LocateFixed,
   Truck,
   Navigation,
-  Layers,
 } from 'lucide-react';
-import { DEPOT_NODE, buildFullRoadTrack } from '../../shared/cityGraph.mjs';
+import { DEPOT_NODE } from '../../shared/cityGraph.mjs';
 import { STATUS_META } from '../utils/format';
+import {
+  MAP_WIDTH,
+  MAP_HEIGHT,
+  CUSTOM_DEPOT_POS,
+  getBinCustomPos,
+  buildCustomRoadRoute,
+} from '../utils/customMapCoords';
 
-// Maps backend [x: 0..1000, y: 0..620] into the central river + park region of /city-map.jpg (415x739)
-const IMG_W = 415;
-const IMG_H = 739;
 const VIEW_BOUNDS = [
-  [235, 30],
-  [495, 385],
+  [35, 30],
+  [990, 994],
 ];
-
-function xyToMapCoords(x = 500, y = 310) {
-  const lat = 525 - (y / 620) * 310;
-  const lng = 28 + (x / 1000) * 359;
-  return [lat, lng];
-}
 
 function buildPinHtml(bin, stopOrder, isSelected) {
   const meta = STATUS_META[bin.status] || STATUS_META.partially_filled;
   const isOverflow = bin.status === 'overflowing';
   const isWokwi = bin.sensorSource === 'wokwi-live';
-  const size = stopOrder ? 30 : 20;
+  const size = stopOrder ? 32 : 24;
 
   return `
     <div style="position:relative;display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);cursor:pointer;">
       ${
         isOverflow
-          ? `<span class="animate-pulse-ring" style="position:absolute;width:${size + 14}px;height:${size + 14}px;border-radius:999px;background:${meta.color};opacity:0.32;"></span>`
+          ? `<span class="animate-pulse-ring" style="position:absolute;width:${size + 16}px;height:${size + 16}px;border-radius:999px;background:${meta.color};opacity:0.36;"></span>`
           : ''
       }
       <div style="
@@ -46,27 +43,34 @@ function buildPinHtml(bin, stopOrder, isSelected) {
         border-radius:999px;
         background:${meta.color};
         border:${isSelected ? '3px solid #181B2A' : '2.5px solid #FFFFFF'};
-        box-shadow:0 3px 10px rgba(15,23,42,0.28);
+        box-shadow:0 4px 12px rgba(15,23,42,0.34);
         display:flex;
         align-items:center;
         justify-content:center;
       ">
         ${
           stopOrder
-            ? `<span style="color:#FFFFFF;font-weight:800;font-size:12px;line-height:1;">${stopOrder}</span>`
-            : `<span style="width:6px;height:6px;border-radius:999px;background:#FFFFFF;opacity:0.9;"></span>`
+            ? `<span style="color:#FFFFFF;font-weight:800;font-size:13px;line-height:1;">${stopOrder}</span>`
+            : `<span style="width:7px;height:7px;border-radius:999px;background:#FFFFFF;opacity:0.95;"></span>`
         }
       </div>
       ${
         isWokwi
-          ? `<span style="position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:999px;background:#10B981;border:2px solid #FFFFFF;"></span>`
+          ? `<span style="position:absolute;top:-3px;right:-3px;width:10px;height:10px;border-radius:999px;background:#10B981;border:2px solid #FFFFFF;"></span>`
           : ''
       }
-      ${
-        isSelected
-          ? `<span style="margin-top:4px;background:#181B2A;color:#FFFFFF;border-radius:999px;padding:1px 7px;font-size:9.5px;font-weight:700;white-space:nowrap;box-shadow:0 2px 6px rgba(15,23,42,0.2);">${bin.id}</span>`
-          : ''
-      }
+      <span style="
+        margin-top:3px;
+        background:${isSelected ? '#181B2A' : 'rgba(255,255,255,0.94)'};
+        color:${isSelected ? '#FFFFFF' : '#181B2A'};
+        border:1px solid ${isSelected ? '#181B2A' : '#D9DFEE'};
+        border-radius:999px;
+        padding:1px 6px;
+        font-size:9.5px;
+        font-weight:800;
+        white-space:nowrap;
+        box-shadow:0 2px 6px rgba(15,23,42,0.16);
+      ">${bin.id}</span>
     </div>
   `;
 }
@@ -74,8 +78,8 @@ function buildPinHtml(bin, stopOrder, isSelected) {
 function buildDepotHtml() {
   return `
     <div style="display:flex;flex-direction:column;align-items:center;transform:translate(-50%,-50%);">
-      <div style="width:28px;height:28px;border-radius:9px;background:#FFFFFF;border:3px solid #6C47FF;box-shadow:0 4px 12px rgba(108,71,255,0.3);display:flex;align-items:center;justify-content:center;">
-        <div style="width:10px;height:10px;border-radius:3px;background:#6C47FF;"></div>
+      <div style="width:30px;height:30px;border-radius:10px;background:#FFFFFF;border:3px solid #6C47FF;box-shadow:0 4px 12px rgba(108,71,255,0.35);display:flex;align-items:center;justify-content:center;">
+        <div style="width:11px;height:11px;border-radius:3px;background:#6C47FF;"></div>
       </div>
       <span style="margin-top:3px;background:#6C47FF;color:#FFFFFF;border-radius:999px;padding:1px 7px;font-size:9px;font-weight:800;letter-spacing:0.4px;box-shadow:0 2px 6px rgba(108,71,255,0.35);">DEPOT</span>
     </div>
@@ -90,12 +94,12 @@ function buildTruckHtml(truck) {
   return `
     <div style="transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;">
       <div style="
-        width:42px;height:42px;border-radius:999px;
-        background:rgba(108,71,255,0.18);
+        width:44px;height:44px;border-radius:999px;
+        background:rgba(108,71,255,0.2);
         display:flex;align-items:center;justify-content:center;
       ">
-        <div style="transform:rotate(${rot}deg) scale(${scaleX},1);width:34px;height:22px;border-radius:7px;background:#6C47FF;border:2px solid #FFFFFF;box-shadow:0 4px 12px rgba(108,71,255,0.45);display:flex;align-items:center;padding:2px 3px;gap:2px;">
-          <div style="flex:1;height:12px;border-radius:3px;background:#FFFFFF;"></div>
+        <div style="transform:rotate(${rot}deg) scale(${scaleX},1);width:36px;height:23px;border-radius:7px;background:#6C47FF;border:2px solid #FFFFFF;box-shadow:0 4px 14px rgba(108,71,255,0.45);display:flex;align-items:center;padding:2px 3px;gap:2px;">
+          <div style="flex:1;height:13px;border-radius:3px;background:#FFFFFF;"></div>
           <div style="width:8px;height:11px;border-radius:2px;background:#EDE9FE;display:flex;align-items:center;justify-content:center;">
             <div style="width:4px;height:6px;border-radius:1px;background:#6C47FF;"></div>
           </div>
@@ -117,16 +121,31 @@ export default function BinMap({
   showRoute = true,
   filterStatus: controlledFilter = null,
   onChangeFilter = null,
+  serverTimestamp = null,
 }) {
   const [internalFilter, setInternalFilter] = useState('all');
-  const [mapMode, setMapMode] = useState('custom'); // 'custom' (user map) | 'satellite'
+  const [patrolLeg, setPatrolLeg] = useState(1);
 
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const baseLayerRef = useRef(null);
   const routeGroupRef = useRef(null);
   const markerGroupRef = useRef(null);
   const truckGroupRef = useRef(null);
+  const truckMarkerRef = useRef(null);
+  const serverClockOffsetRef = useRef(0);
+
+  // Sync local clock to server UTC time so every device renders the exact same truck position
+  useEffect(() => {
+    if (!serverTimestamp) return;
+    const srvMs = new Date(serverTimestamp).getTime();
+    if (!Number.isNaN(srvMs)) {
+      const offset = srvMs - Date.now();
+      // Only apply noticeable offset (>1.5s) to prevent tiny polling jitter
+      if (Math.abs(offset - serverClockOffsetRef.current) > 1500) {
+        serverClockOffsetRef.current = offset;
+      }
+    }
+  }, [serverTimestamp]);
 
   const filter = controlledFilter ?? internalFilter;
   const setFilter = onChangeFilter ?? setInternalFilter;
@@ -146,39 +165,26 @@ export default function BinMap({
 
   const activeTruck = trucks.find((t) => t.status === 'en_route') || trucks[0];
 
-  // Re-initialize Leaflet cleanly when switching between Custom Image CRS and Satellite CRS
+  // Initialize Leaflet City Map once
   useEffect(() => {
-    if (!mapContainerRef.current) return;
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.remove();
-      mapInstanceRef.current = null;
-    }
+    if (!mapContainerRef.current || mapInstanceRef.current) return;
 
-    const isSat = mapMode === 'satellite';
     const map = L.map(mapContainerRef.current, {
-      crs: isSat ? L.CRS.EPSG3857 : L.CRS.Simple,
-      minZoom: isSat ? 12 : 0,
-      maxZoom: isSat ? 19 : 4,
-      zoomSnap: 0.25,
+      crs: L.CRS.Simple,
+      minZoom: -1,
+      maxZoom: 3,
+      zoomSnap: 0.2,
       zoomControl: false,
       attributionControl: false,
     });
 
-    if (isSat) {
-      map.setView([depot.lat || 28.6139, depot.lng || 77.209], 14);
-      baseLayerRef.current = L.tileLayer(
-        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        { maxZoom: 19 }
-      ).addTo(map);
-    } else {
-      const fullBounds = [
-        [0, 0],
-        [IMG_H, IMG_W],
-      ];
-      baseLayerRef.current = L.imageOverlay('/city-map.jpg', fullBounds).addTo(map);
-      map.setMaxBounds(fullBounds);
-      map.fitBounds(VIEW_BOUNDS, { animate: false });
-    }
+    const fullBounds = [
+      [0, 0],
+      [MAP_HEIGHT, MAP_WIDTH],
+    ];
+    L.imageOverlay('/city-map.jpg', fullBounds).addTo(map);
+    map.setMaxBounds(fullBounds);
+    map.fitBounds(VIEW_BOUNDS, { animate: false });
 
     routeGroupRef.current = L.layerGroup().addTo(map);
     markerGroupRef.current = L.layerGroup().addTo(map);
@@ -195,60 +201,50 @@ export default function BinMap({
       map.remove();
       mapInstanceRef.current = null;
     };
-  }, [mapMode]);
+  }, []);
 
-  // Render Route Polyline
+  const routeSig = useMemo(
+    () =>
+      `${showRoute}-${(route?.stops || []).map((s) => s.binId).join(',')}`,
+    [showRoute, route?.stops]
+  );
+
+  const routePoints = useMemo(() => {
+    if (!showRoute || !route?.stops?.length) return [];
+    return buildCustomRoadRoute(route.stops);
+  }, [routeSig]);
+
+  // Render Road-Following Route Polyline
   useEffect(() => {
     const group = routeGroupRef.current;
     if (!group) return;
     group.clearLayers();
 
-    if (!showRoute || !route?.stops?.length) return;
+    if (routePoints.length < 2) return;
 
-    const track =
-      route?.roadTrack?.waypoints?.length > 1
-        ? route.roadTrack
-        : buildFullRoadTrack(depot.roadNodeId || 'n_depot', route.stops);
-
-    const pts = (track.waypoints || []).map((wp) =>
-      mapMode === 'satellite'
-        ? [
-            DEPOT_NODE.lat + ((310 - wp.y) / 620) * 0.042,
-            DEPOT_NODE.lng + ((wp.x - 500) / 1000) * 0.052,
-          ]
-        : xyToMapCoords(wp.x, wp.y)
-    );
-
-    if (pts.length < 2) return;
-
-    L.polyline(pts, {
+    L.polyline(routePoints, {
       color: '#6C47FF',
-      weight: 8,
-      opacity: 0.18,
+      weight: 9,
+      opacity: 0.22,
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(group);
 
-    L.polyline(pts, {
+    L.polyline(routePoints, {
       color: '#6C47FF',
-      weight: 4,
-      opacity: 0.9,
-      dashArray: '8 8',
+      weight: 4.5,
+      opacity: 0.92,
+      dashArray: '9 8',
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(group);
-  }, [showRoute, route, depot, mapMode]);
+  }, [routePoints]);
 
-  // Render Depot & Bin Markers
+  // Render Depot & Positioned Bin Markers
   useEffect(() => {
     const group = markerGroupRef.current;
     if (!group) return;
     group.clearLayers();
-
-    const depotPos =
-      mapMode === 'satellite'
-        ? [depot.lat, depot.lng]
-        : xyToMapCoords(depot.x, depot.y);
 
     const depotIcon = L.divIcon({
       className: 'gmap-div-icon',
@@ -256,7 +252,7 @@ export default function BinMap({
       iconSize: [60, 48],
       iconAnchor: [0, 0],
     });
-    L.marker(depotPos, { icon: depotIcon, zIndexOffset: 200 })
+    L.marker(CUSTOM_DEPOT_POS, { icon: depotIcon, zIndexOffset: 200 })
       .bindTooltip(
         `<div style="font-weight:700;font-size:12px;">${depot.name || 'Central Municipal Depot'}</div><div style="font-size:11px;color:#667085;">Dispatch Hub</div>`,
         { direction: 'top', className: 'gmap-tooltip', offset: [0, -14] }
@@ -267,16 +263,12 @@ export default function BinMap({
       const stopOrder = stopOrderMap.get(bin.id);
       const isSelected = selectedBinId === bin.id;
       const meta = STATUS_META[bin.status] || STATUS_META.partially_filled;
-
-      const pos =
-        mapMode === 'satellite'
-          ? [bin.lat, bin.lng]
-          : xyToMapCoords(bin.x, bin.y);
+      const pos = getBinCustomPos(bin);
 
       const icon = L.divIcon({
         className: 'gmap-div-icon',
         html: buildPinHtml(bin, stopOrder, isSelected),
-        iconSize: [36, 36],
+        iconSize: [48, 52],
         iconAnchor: [0, 0],
       });
 
@@ -305,52 +297,126 @@ export default function BinMap({
             </div>
           </div>
         `,
-        { direction: 'top', className: 'gmap-tooltip', offset: [0, -18] }
+        { direction: 'top', className: 'gmap-tooltip', offset: [0, -20] }
       );
 
       marker.on('click', () => onSelectBin?.(bin));
       marker.addTo(group);
     });
-  }, [visibleBins, depot, stopOrderMap, selectedBinId, onSelectBin, mapMode]);
+  }, [visibleBins, depot, stopOrderMap, selectedBinId, onSelectBin]);
 
-  // Render Live Garbage Truck Marker
+  // Render & Synchronously Animate Truck Across All Devices Using Server UTC Time
   useEffect(() => {
     const group = truckGroupRef.current;
     if (!group) return;
     group.clearLayers();
+    truckMarkerRef.current = null;
 
     if (!activeTruck) return;
-    const pos =
-      mapMode === 'satellite'
-        ? [
-            activeTruck.lat ?? depot.lat,
-            activeTruck.lng ?? depot.lng,
-          ]
-        : xyToMapCoords(
-            activeTruck.x ?? depot.x,
-            activeTruck.y ?? depot.y
-          );
 
-    const truckIcon = L.divIcon({
-      className: 'gmap-div-icon',
-      html: buildTruckHtml(activeTruck),
-      iconSize: [52, 54],
-      iconAnchor: [0, 0],
-    });
+    if (activeTruck.status === 'en_route') {
+      const pos =
+        activeTruck.customLat !== undefined && activeTruck.customLng !== undefined
+          ? [activeTruck.customLat, activeTruck.customLng]
+          : CUSTOM_DEPOT_POS;
+      const truckIcon = L.divIcon({
+        className: 'gmap-div-icon',
+        html: buildTruckHtml(activeTruck),
+        iconSize: [52, 54],
+        iconAnchor: [0, 0],
+      });
+      truckMarkerRef.current = L.marker(pos, {
+        icon: truckIcon,
+        zIndexOffset: 900,
+      }).addTo(group);
+      return;
+    }
 
-    L.marker(pos, { icon: truckIcon, zIndexOffset: 900 }).addTo(group);
-  }, [activeTruck, depot, mapMode]);
+    const startPos = routePoints.length >= 2 ? routePoints[0] : CUSTOM_DEPOT_POS;
+    let lastHeading = activeTruck.headingDeg || 0;
+    const marker = L.marker(startPos, {
+      icon: L.divIcon({
+        className: 'gmap-div-icon',
+        html: buildTruckHtml({ ...activeTruck, headingDeg: lastHeading }),
+        iconSize: [52, 54],
+        iconAnchor: [0, 0],
+      }),
+      zIndexOffset: 900,
+    }).addTo(group);
+    truckMarkerRef.current = marker;
+
+    if (routePoints.length < 2) return;
+
+    const segments = [];
+    let totalLen = 0;
+    for (let i = 0; i < routePoints.length - 1; i++) {
+      const a = routePoints[i];
+      const b = routePoints[i + 1];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 0.0001;
+      const dLat = b[0] - a[0];
+      const dLng = b[1] - a[1];
+      const heading = Math.round((Math.atan2(-dLat, dLng) * 180) / Math.PI);
+      segments.push({ a, b, len, startDist: totalLen, heading });
+      totalLen += len;
+    }
+
+    const cycleMs = Math.max(16000, segments.length * 2600);
+    let prevLeg = -1;
+
+    const updatePosition = () => {
+      if (!truckMarkerRef.current) return;
+      const syncedNow = Date.now() + serverClockOffsetRef.current;
+      const progress = (((syncedNow % cycleMs) + cycleMs) % cycleMs) / cycleMs;
+      const dist = progress * totalLen;
+
+      let segIdx = 0;
+      for (let i = 0; i < segments.length; i++) {
+        if (dist >= segments[i].startDist) segIdx = i;
+      }
+      const seg = segments[segIdx];
+      const localT = Math.min(1, (dist - seg.startDist) / seg.len);
+      const lat = seg.a[0] + (seg.b[0] - seg.a[0]) * localT;
+      const lng = seg.a[1] + (seg.b[1] - seg.a[1]) * localT;
+
+      marker.setLatLng([lat, lng]);
+
+      if (Math.abs(seg.heading - lastHeading) > 4) {
+        lastHeading = seg.heading;
+        marker.setIcon(
+          L.divIcon({
+            className: 'gmap-div-icon',
+            html: buildTruckHtml({ ...activeTruck, headingDeg: seg.heading }),
+            iconSize: [52, 54],
+            iconAnchor: [0, 0],
+          })
+        );
+      }
+
+      const targetStop = Math.min(
+        route?.stops?.length || 1,
+        Math.max(1, Math.ceil(progress * (route?.stops?.length || 1)))
+      );
+      if (targetStop !== prevLeg) {
+        prevLeg = targetStop;
+        setPatrolLeg(targetStop);
+      }
+    };
+
+    updatePosition();
+    const timer = setInterval(updatePosition, 50);
+
+    return () => clearInterval(timer);
+  }, [
+    activeTruck?.id,
+    activeTruck?.status,
+    activeTruck?.customLat,
+    activeTruck?.customLng,
+    activeTruck?.headingDeg,
+    routeSig,
+  ]);
 
   function handleRecenter() {
-    const map = mapInstanceRef.current;
-    if (!map) return;
-    if (mapMode === 'satellite') {
-      const pts = bins.map((b) => [b.lat, b.lng]);
-      if (depot?.lat && depot?.lng) pts.push([depot.lat, depot.lng]);
-      if (pts.length) map.fitBounds(pts, { padding: [36, 36], maxZoom: 15 });
-    } else {
-      map.fitBounds(VIEW_BOUNDS);
-    }
+    mapInstanceRef.current?.fitBounds(VIEW_BOUNDS);
   }
 
   return (
@@ -368,7 +434,7 @@ export default function BinMap({
             <button
               key={pill.id}
               onClick={() => setFilter(pill.id)}
-              className={`px-3 py-1 rounded-full text-xs font-semibold transition-all cursor-pointer ${
+              className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
                 filter === pill.id
                   ? 'bg-[#6C47FF] text-white shadow-sm shadow-purple-500/25'
                   : 'bg-[#F3F4FA] text-[#5C647B] hover:bg-[#E9EBF5]'
@@ -387,7 +453,7 @@ export default function BinMap({
         )}
       </div>
 
-      {/* Map Container */}
+      {/* City Map Container */}
       <div
         className={`relative w-full rounded-2xl overflow-hidden border border-[#DCE1EE] shadow-inner ${
           compact ? 'h-[450px] flex-1 min-h-[430px]' : 'h-[620px]'
@@ -402,62 +468,39 @@ export default function BinMap({
             <span className="font-bold text-[#181B2A]">{activeTruck.name}</span>
             <span
               className={`px-2 py-0.5 rounded-full font-semibold ${
-                activeTruck.status === 'en_route'
+                activeTruck.status === 'en_route' || routePoints.length >= 2
                   ? 'bg-purple-100 text-purple-700 animate-pulse'
                   : 'bg-slate-100 text-slate-600'
               }`}
             >
               {activeTruck.status === 'en_route'
                 ? `Collecting ${activeTruck.collectedInRun}/${activeTruck.activeStops?.length || 0}`
+                : routePoints.length >= 2
+                ? `Live Route · Stop ${patrolLeg}/${route?.stops?.length || 0}`
                 : 'Ready at Depot'}
             </span>
           </div>
         )}
-
-        {/* Bottom-Left Map / Satellite Toggle */}
-        <button
-          onClick={() =>
-            setMapMode((m) => (m === 'custom' ? 'satellite' : 'custom'))
-          }
-          className="absolute left-3 bottom-3 z-[400] bg-white/95 hover:bg-white border-2 border-white rounded-xl shadow-lg overflow-hidden flex items-center gap-2 pr-3 cursor-pointer"
-          title="Switch between City Map and Satellite view"
-        >
-          <div
-            className={`w-10 h-10 flex items-center justify-center ${
-              mapMode === 'custom'
-                ? 'bg-gradient-to-br from-emerald-700 via-slate-700 to-sky-800 text-white'
-                : 'bg-gradient-to-br from-[#F4F6F9] via-[#BBE5B9] to-[#93D5FA] text-[#181B2A]'
-            }`}
-          >
-            <Layers className="w-4 h-4" />
-          </div>
-          <div className="text-left leading-tight">
-            <div className="text-[11px] font-bold text-[#181B2A]">
-              {mapMode === 'custom' ? 'Satellite' : 'City Map'}
-            </div>
-            <div className="text-[9px] text-[#7D859B]">Layer</div>
-          </div>
-        </button>
 
         {/* Bottom-Right Zoom & Recenter Stack */}
         <div className="absolute right-3 bottom-3 z-[400] flex flex-col gap-2">
           <button
             onClick={handleRecenter}
             className="w-9 h-9 rounded-xl bg-white/95 hover:bg-white border border-[#DCE1EE] shadow-md flex items-center justify-center text-[#374151] cursor-pointer"
-            title="Recenter map"
+            title="Recenter City Map"
           >
             <LocateFixed className="w-4 h-4 text-[#6C47FF]" />
           </button>
           <div className="bg-white/95 border border-[#DCE1EE] rounded-xl shadow-md flex flex-col overflow-hidden">
             <button
-              onClick={() => mapInstanceRef.current?.zoomIn(0.5)}
+              onClick={() => mapInstanceRef.current?.zoomIn(0.4)}
               className="w-9 h-9 hover:bg-[#F3F4FA] flex items-center justify-center text-[#374151] border-b border-[#ECEEF5] cursor-pointer"
               title="Zoom in"
             >
               <Plus className="w-4 h-4" />
             </button>
             <button
-              onClick={() => mapInstanceRef.current?.zoomOut(0.5)}
+              onClick={() => mapInstanceRef.current?.zoomOut(0.4)}
               className="w-9 h-9 hover:bg-[#F3F4FA] flex items-center justify-center text-[#374151] cursor-pointer"
               title="Zoom out"
             >

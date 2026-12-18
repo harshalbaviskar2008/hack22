@@ -104,7 +104,7 @@ const char* SERVER_URL = "http://smartbin-dashboard.harshalbaviskar2008.workers.
 
   return (
     <div className="fixed inset-0 z-50 bg-[#111322]/45 backdrop-blur-xs flex items-center justify-center p-4">
-      <div className="bg-white rounded-3xl border border-[#ECEEF5] shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto">
+      <div className="bg-white rounded-3xl border border-[#ECEEF5] shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-y-auto animate-modal-pop">
         {/* Header */}
         <div className="flex items-start justify-between gap-4 p-6 border-b border-[#ECEEF5]">
           <div className="flex items-center gap-3.5">

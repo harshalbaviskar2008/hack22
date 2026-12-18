@@ -235,6 +235,7 @@ export default function DashboardView({
               trucks={snapshot?.trucks || []}
               onSelectBin={onSelectBin}
               compact={true}
+              serverTimestamp={snapshot?.timestamp}
             />
           </div>
         </div>
