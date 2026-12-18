@@ -34,6 +34,8 @@ export default function DashboardView({
   onSelectBin,
   onNavigate,
   onDispatchRoute,
+  vehicleRunning,
+  onToggleVehicleRunning,
 }) {
   const analytics = snapshot?.analytics || {};
   const counts = analytics.counts || {
@@ -236,6 +238,8 @@ export default function DashboardView({
               onSelectBin={onSelectBin}
               compact={true}
               serverTimestamp={snapshot?.timestamp}
+              vehicleRunning={vehicleRunning}
+              onToggleVehicleRunning={onToggleVehicleRunning}
             />
           </div>
         </div>

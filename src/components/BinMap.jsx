@@ -7,6 +7,8 @@ import {
   LocateFixed,
   Truck,
   Navigation,
+  Play,
+  Pause,
 } from 'lucide-react';
 import { DEPOT_NODE } from '../../shared/cityGraph.mjs';
 import { STATUS_META } from '../utils/format';
@@ -21,6 +23,14 @@ import {
 const VIEW_BOUNDS = [
   [35, 30],
   [990, 994],
+];
+
+const PATROL_FALLBACK_STOPS = [
+  { binId: 'B-104' },
+  { binId: 'B-112' },
+  { binId: 'B-067' },
+  { binId: 'B-018' },
+  { binId: 'B-089' },
 ];
 
 function buildPinHtml(bin, stopOrder, isSelected) {
@@ -95,7 +105,7 @@ function buildTruckHtml(truck) {
     <div style="transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;">
       <div style="
         width:44px;height:44px;border-radius:999px;
-        background:rgba(108,71,255,0.2);
+        background:rgba(108,71,255,0.22);
         display:flex;align-items:center;justify-content:center;
       ">
         <div style="transform:rotate(${rot}deg) scale(${scaleX},1);width:36px;height:23px;border-radius:7px;background:#6C47FF;border:2px solid #FFFFFF;box-shadow:0 4px 14px rgba(108,71,255,0.45);display:flex;align-items:center;padding:2px 3px;gap:2px;">
@@ -122,6 +132,8 @@ export default function BinMap({
   filterStatus: controlledFilter = null,
   onChangeFilter = null,
   serverTimestamp = null,
+  vehicleRunning = true,
+  onToggleVehicleRunning = null,
 }) {
   const [internalFilter, setInternalFilter] = useState('all');
   const [patrolLeg, setPatrolLeg] = useState(1);
@@ -133,14 +145,14 @@ export default function BinMap({
   const truckGroupRef = useRef(null);
   const truckMarkerRef = useRef(null);
   const serverClockOffsetRef = useRef(0);
+  const lastTruckPosRef = useRef(null);
+  const lastTruckHeadingRef = useRef(0);
 
-  // Sync local clock to server UTC time so every device renders the exact same truck position
   useEffect(() => {
     if (!serverTimestamp) return;
     const srvMs = new Date(serverTimestamp).getTime();
     if (!Number.isNaN(srvMs)) {
       const offset = srvMs - Date.now();
-      // Only apply noticeable offset (>1.5s) to prevent tiny polling jitter
       if (Math.abs(offset - serverClockOffsetRef.current) > 1500) {
         serverClockOffsetRef.current = offset;
       }
@@ -203,15 +215,25 @@ export default function BinMap({
     };
   }, []);
 
+  const hasActiveStops = Boolean(route?.stops?.length);
+
+  // Keep a fallback patrol road route if all bins are currently empty (<70%)
+  const effectiveStops = useMemo(() => {
+    if (route?.stops?.length > 0) return route.stops;
+    return PATROL_FALLBACK_STOPS;
+  }, [route?.stops]);
+
   const routeSig = useMemo(
     () =>
-      `${showRoute}-${(route?.stops || []).map((s) => s.binId).join(',')}`,
-    [showRoute, route?.stops]
+      `${showRoute}-${hasActiveStops}-${effectiveStops
+        .map((s) => s.binId)
+        .join(',')}`,
+    [showRoute, hasActiveStops, effectiveStops]
   );
 
   const routePoints = useMemo(() => {
-    if (!showRoute || !route?.stops?.length) return [];
-    return buildCustomRoadRoute(route.stops);
+    if (!showRoute || !effectiveStops.length) return [];
+    return buildCustomRoadRoute(effectiveStops);
   }, [routeSig]);
 
   // Render Road-Following Route Polyline
@@ -223,22 +245,22 @@ export default function BinMap({
     if (routePoints.length < 2) return;
 
     L.polyline(routePoints, {
-      color: '#6C47FF',
+      color: hasActiveStops ? '#6C47FF' : '#94A3B8',
       weight: 9,
-      opacity: 0.22,
+      opacity: hasActiveStops ? 0.22 : 0.14,
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(group);
 
     L.polyline(routePoints, {
-      color: '#6C47FF',
+      color: hasActiveStops ? '#6C47FF' : '#64748B',
       weight: 4.5,
-      opacity: 0.92,
+      opacity: hasActiveStops ? 0.92 : 0.55,
       dashArray: '9 8',
       lineCap: 'round',
       lineJoin: 'round',
     }).addTo(group);
-  }, [routePoints]);
+  }, [routePoints, hasActiveStops]);
 
   // Render Depot & Positioned Bin Markers
   useEffect(() => {
@@ -305,7 +327,7 @@ export default function BinMap({
     });
   }, [visibleBins, depot, stopOrderMap, selectedBinId, onSelectBin]);
 
-  // Render & Synchronously Animate Truck Across All Devices Using Server UTC Time
+  // Render & Synchronously Animate Truck Along Roads + Auto-Collect Full Bins
   useEffect(() => {
     const group = truckGroupRef.current;
     if (!group) return;
@@ -332,8 +354,10 @@ export default function BinMap({
       return;
     }
 
-    const startPos = routePoints.length >= 2 ? routePoints[0] : CUSTOM_DEPOT_POS;
-    let lastHeading = activeTruck.headingDeg || 0;
+    const startPos =
+      lastTruckPosRef.current ||
+      (routePoints.length >= 2 ? routePoints[0] : CUSTOM_DEPOT_POS);
+    let lastHeading = lastTruckHeadingRef.current || activeTruck.headingDeg || 0;
     const marker = L.marker(startPos, {
       icon: L.divIcon({
         className: 'gmap-div-icon',
@@ -345,7 +369,7 @@ export default function BinMap({
     }).addTo(group);
     truckMarkerRef.current = marker;
 
-    if (routePoints.length < 2) return;
+    if (!vehicleRunning || routePoints.length < 2) return;
 
     const segments = [];
     let totalLen = 0;
@@ -378,6 +402,8 @@ export default function BinMap({
       const lat = seg.a[0] + (seg.b[0] - seg.a[0]) * localT;
       const lng = seg.a[1] + (seg.b[1] - seg.a[1]) * localT;
 
+      lastTruckPosRef.current = [lat, lng];
+      lastTruckHeadingRef.current = seg.heading;
       marker.setLatLng([lat, lng]);
 
       if (Math.abs(seg.heading - lastHeading) > 4) {
@@ -392,9 +418,10 @@ export default function BinMap({
         );
       }
 
+      const stopCount = route?.stops?.length || effectiveStops.length;
       const targetStop = Math.min(
-        route?.stops?.length || 1,
-        Math.max(1, Math.ceil(progress * (route?.stops?.length || 1)))
+        stopCount,
+        Math.max(1, Math.ceil(progress * stopCount))
       );
       if (targetStop !== prevLeg) {
         prevLeg = targetStop;
@@ -413,6 +440,7 @@ export default function BinMap({
     activeTruck?.customLng,
     activeTruck?.headingDeg,
     routeSig,
+    vehicleRunning,
   ]);
 
   function handleRecenter() {
@@ -445,7 +473,7 @@ export default function BinMap({
           ))}
         </div>
 
-        {showRoute && route?.stops?.length > 0 && (
+        {showRoute && hasActiveStops && (
           <span className="text-[11px] font-semibold text-[#6C47FF] flex items-center gap-1">
             <Navigation className="w-3 h-3" />
             Optimized route · {route.stops.length} stops
@@ -461,24 +489,56 @@ export default function BinMap({
       >
         <div ref={mapContainerRef} className="w-full h-full z-0" />
 
-        {/* Top-Left Live Truck Status Pill */}
+        {/* Top-Left Live Truck Pill + Presentation Stop/Run Button */}
         {activeTruck && (
-          <div className="absolute left-3 top-3 z-[400] bg-white/95 backdrop-blur px-3 py-1.5 rounded-full border border-[#E2E5F0] shadow-md flex items-center gap-2 text-xs">
-            <Truck className="w-3.5 h-3.5 text-[#6C47FF]" />
-            <span className="font-bold text-[#181B2A]">{activeTruck.name}</span>
-            <span
-              className={`px-2 py-0.5 rounded-full font-semibold ${
-                activeTruck.status === 'en_route' || routePoints.length >= 2
-                  ? 'bg-purple-100 text-purple-700 animate-pulse'
-                  : 'bg-slate-100 text-slate-600'
-              }`}
-            >
-              {activeTruck.status === 'en_route'
-                ? `Collecting ${activeTruck.collectedInRun}/${activeTruck.activeStops?.length || 0}`
-                : routePoints.length >= 2
-                ? `Live Route · Stop ${patrolLeg}/${route?.stops?.length || 0}`
-                : 'Ready at Depot'}
-            </span>
+          <div className="absolute left-3 top-3 z-[400] flex flex-wrap items-center gap-2">
+            <div className="bg-white/95 backdrop-blur px-3 py-1.5 rounded-full border border-[#E2E5F0] shadow-md flex items-center gap-2 text-xs">
+              <Truck className="w-3.5 h-3.5 text-[#6C47FF]" />
+              <span className="font-bold text-[#181B2A]">{activeTruck.name}</span>
+              <span
+                className={`px-2 py-0.5 rounded-full font-semibold ${
+                  activeTruck.status === 'en_route'
+                    ? 'bg-purple-100 text-purple-700 animate-pulse'
+                    : !vehicleRunning
+                    ? 'bg-amber-100 text-amber-800'
+                    : routePoints.length >= 2
+                    ? 'bg-purple-100 text-purple-700 animate-pulse'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {activeTruck.status === 'en_route'
+                  ? `Collecting ${activeTruck.collectedInRun}/${activeTruck.activeStops?.length || 0}`
+                  : !vehicleRunning
+                  ? 'Stopped'
+                  : hasActiveStops
+                  ? `Live Route · Stop ${patrolLeg}/${route?.stops?.length || 0}`
+                  : 'Patrolling City Roads'}
+              </span>
+            </div>
+
+            {onToggleVehicleRunning && activeTruck.status !== 'en_route' && (
+              <button
+                onClick={onToggleVehicleRunning}
+                className={`px-3 py-1.5 rounded-full border text-xs font-semibold shadow-md flex items-center gap-1.5 cursor-pointer ${
+                  vehicleRunning
+                    ? 'bg-white/95 hover:bg-rose-50 text-rose-600 border-rose-200'
+                    : 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-400'
+                }`}
+                title="Stop or run vehicle movement for presentation"
+              >
+                {vehicleRunning ? (
+                  <>
+                    <Pause className="w-3.5 h-3.5" />
+                    <span>Stop Vehicle</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" />
+                    <span>Run Vehicle</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         )}
 

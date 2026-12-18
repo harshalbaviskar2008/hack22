@@ -11,6 +11,7 @@ import {
   Radio,
   Pause,
   Play,
+  RotateCcw,
 } from 'lucide-react';
 
 const NAV_ITEMS = [
@@ -31,6 +32,7 @@ export default function Sidebar({
   settings,
   lastUpdated,
   onToggleSimulation,
+  onRefillDemoBins,
 }) {
   const activeAlerts = analytics?.activeAlertsCount || 0;
   const totalBins = analytics?.totalBins || 0;
@@ -158,6 +160,17 @@ export default function Sidebar({
             </>
           )}
         </button>
+
+        {onRefillDemoBins && (
+          <button
+            onClick={onRefillDemoBins}
+            title="Refill priority bins so you can demo truck collection again"
+            className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-white border border-[#DCE1EE] text-[#181B2A] hover:bg-[#F3F4FA] cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3 text-[#6C47FF]" />
+            <span>Refill Demo Bins</span>
+          </button>
+        )}
       </div>
     </aside>
   );

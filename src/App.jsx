@@ -59,6 +59,7 @@ export default function App() {
   const [nowClock, setNowClock] = useState(new Date());
   const [mapSearch, setMapSearch] = useState('');
   const [workerNotice, setWorkerNotice] = useState('');
+  const [vehicleRunning, setVehicleRunning] = useState(true);
 
   const cloudCfg = getCloudConfig();
   const isCloudMode = Boolean(cloudCfg.supabaseUrl && cloudCfg.apiBaseUrl);
@@ -207,6 +208,26 @@ export default function App() {
     fetchState(zone);
   }
 
+  async function handleRefillDemoBins() {
+    const demoTargets = [
+      { id: 'B-104', distanceCm: 5.0 },
+      { id: 'B-067', distanceCm: 8.0 },
+      { id: 'B-112', distanceCm: 9.0 },
+      { id: 'B-031', distanceCm: 14.0 },
+      { id: 'B-089', distanceCm: 18.0 },
+      { id: 'B-076', distanceCm: 24.0 },
+    ];
+    await Promise.all(
+      demoTargets.map((t) =>
+        apiPost(`/api/bins/${t.id}/sensor`, {
+          distanceCm: t.distanceCm,
+          source: 'virtual-esp32',
+        }).catch(() => {})
+      )
+    );
+    await fetchState(zone);
+  }
+
   const headerInfo = PAGE_TITLES[activeTab] || PAGE_TITLES.dashboard;
 
   return (
@@ -218,6 +239,7 @@ export default function App() {
         settings={snapshot?.settings}
         lastUpdated={snapshot?.timestamp}
         onToggleSimulation={handleToggleSimulation}
+        onRefillDemoBins={handleRefillDemoBins}
       />
 
       <main className="flex-1 min-w-0 p-5 lg:p-7 overflow-y-auto">
@@ -340,6 +362,8 @@ export default function App() {
                 onSelectBin={(bin) => setSelectedBinId(bin.id)}
                 onNavigate={setActiveTab}
                 onDispatchRoute={() => setActiveTab('routes')}
+                vehicleRunning={vehicleRunning}
+                onToggleVehicleRunning={() => setVehicleRunning((v) => !v)}
               />
             )}
 
@@ -354,6 +378,8 @@ export default function App() {
                     selectedBinId={selectedBinId}
                     onSelectBin={(bin) => setSelectedBinId(bin.id)}
                     serverTimestamp={snapshot.timestamp}
+                    vehicleRunning={vehicleRunning}
+                    onToggleVehicleRunning={() => setVehicleRunning((v) => !v)}
                   />
                 </div>
                 <div className="lg:col-span-3 smartbin-card p-5 flex flex-col">
@@ -415,6 +441,8 @@ export default function App() {
                 zone={zone}
                 onSelectBin={(bin) => setSelectedBinId(bin.id)}
                 onRefresh={() => fetchState(zone)}
+                vehicleRunning={vehicleRunning}
+                onToggleVehicleRunning={() => setVehicleRunning((v) => !v)}
               />
             )}
 

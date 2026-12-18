@@ -14,7 +14,14 @@ import { STATUS_META, apiPost } from '../utils/format';
 import { nodeToLatLng } from '../../shared/cityGraph.mjs';
 import { CUSTOM_DEPOT_POS, buildCustomRoadRoute } from '../utils/customMapCoords';
 
-export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
+export default function RoutesView({
+  snapshot,
+  zone,
+  onSelectBin,
+  onRefresh,
+  vehicleRunning,
+  onToggleVehicleRunning,
+}) {
   const [minFillPct, setMinFillPct] = useState(70);
   const [maxStops, setMaxStops] = useState(snapshot?.settings?.routeMaxStops || 8);
   const [selectedTruck, setSelectedTruck] = useState('T-07');
@@ -288,6 +295,8 @@ export default function RoutesView({ snapshot, zone, onSelectBin, onRefresh }) {
             onSelectBin={onSelectBin}
             showRoute={true}
             serverTimestamp={snapshot?.timestamp}
+            vehicleRunning={vehicleRunning}
+            onToggleVehicleRunning={onToggleVehicleRunning}
           />
         </div>
 
